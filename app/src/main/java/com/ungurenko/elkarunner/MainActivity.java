@@ -79,6 +79,7 @@ public class MainActivity extends Activity implements GameState.Listener {
 
     private void startGame() {
         handler.removeCallbacks(ticker);
+        gameView.releaseAll();
         state.reset();
         gameView.setMode(GameView.MODE_PLAYING);
         mode = M_PLAY;
@@ -101,6 +102,7 @@ public class MainActivity extends Activity implements GameState.Listener {
     private void pauseGame() {
         if (mode != M_PLAY) return;
         mode = M_PAUSE;
+        gameView.releaseAll();
         gameView.setMode(GameView.MODE_PAUSED);
         handler.removeCallbacks(ticker);
         hud.showPause();
@@ -109,6 +111,7 @@ public class MainActivity extends Activity implements GameState.Listener {
 
     private void goMenu() {
         handler.removeCallbacks(ticker);
+        gameView.releaseAll();
         state.reset();
         gameView.setMode(GameView.MODE_MENU);
         mode = M_MENU;
@@ -119,6 +122,7 @@ public class MainActivity extends Activity implements GameState.Listener {
     private void handleGameOver() {
         if (mode != M_PLAY) return;
         mode = M_OVER;
+        gameView.releaseAll();
         gameView.setMode(GameView.MODE_GAMEOVER);
         handler.removeCallbacks(ticker);
         int sc = state.score;
@@ -128,7 +132,7 @@ public class MainActivity extends Activity implements GameState.Listener {
             best = sc;
             prefs.edit().putInt("best", best).apply();
         }
-        hud.showGameOver(sc, best, record, st);
+        hud.showGameOver(sc, best, record, st, state.tricks);
         sfx.over();
         sfx.setMusicVolume(0.25f);
     }
@@ -179,21 +183,33 @@ public class MainActivity extends Activity implements GameState.Listener {
         if (mode == M_PLAY) {
             if (isGameKey(code)) {
                 if (action == KeyEvent.ACTION_DOWN) {
+                    boolean repeat = event.getRepeatCount() > 0;
                     switch (code) {
                         case KeyEvent.KEYCODE_DPAD_LEFT:
                         case KeyEvent.KEYCODE_DPAD_UP:
-                            gameView.queueLeft();
+                            if (!repeat) gameView.leftDown();
                             break;
                         case KeyEvent.KEYCODE_DPAD_RIGHT:
                         case KeyEvent.KEYCODE_DPAD_DOWN:
-                            gameView.queueRight();
+                            if (!repeat) gameView.rightDown();
                             break;
                         case KeyEvent.KEYCODE_DPAD_CENTER:
                         case KeyEvent.KEYCODE_ENTER:
                         case KeyEvent.KEYCODE_NUMPAD_ENTER:
                         case KeyEvent.KEYCODE_SPACE:
                         case KeyEvent.KEYCODE_BUTTON_A:
-                            gameView.queueJump();
+                            if (!repeat) gameView.queueJump();
+                            break;
+                    }
+                } else if (action == KeyEvent.ACTION_UP) {
+                    switch (code) {
+                        case KeyEvent.KEYCODE_DPAD_LEFT:
+                        case KeyEvent.KEYCODE_DPAD_UP:
+                            gameView.leftUp();
+                            break;
+                        case KeyEvent.KEYCODE_DPAD_RIGHT:
+                        case KeyEvent.KEYCODE_DPAD_DOWN:
+                            gameView.rightUp();
                             break;
                         case KeyEvent.KEYCODE_BACK:
                         case KeyEvent.KEYCODE_ESCAPE:

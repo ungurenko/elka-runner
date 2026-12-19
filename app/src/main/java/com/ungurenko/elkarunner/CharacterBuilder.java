@@ -91,6 +91,120 @@ final class CharacterBuilder {
         return b;
     }
 
+    static final float RAMP_W = 3.6f;
+    static final float RAMP_LEN = 5.2f;
+    static final float RAMP_H = 1.45f;
+
+    /**
+     * Snow kicker ramp. Entry at z = -RAMP_LEN/2 (y = 0), exit at z = +RAMP_LEN/2 (y = RAMP_H);
+     * the top surface is a straight plane rising toward +Z. Origin at ground centre.
+     */
+    static MeshBuilder buildRamp() {
+        MeshBuilder b = new MeshBuilder();
+        float hw = RAMP_W * 0.5f;
+        float hl = RAMP_LEN * 0.5f;
+        float slope = (float) Math.sqrt(RAMP_LEN * RAMP_LEN + RAMP_H * RAMP_H);
+        float ny = RAMP_LEN / slope;
+        float nz = -RAMP_H / slope;
+
+        float[] yellow = {1.0f, 0.80f, 0.16f};
+        float[] snowBlue = {0.82f, 0.91f, 1.0f};
+        float[] snowWhite = {0.97f, 0.99f, 1.0f};
+        float[] snowWarm = {1.0f, 0.93f, 0.72f};
+        float[] iceTop = {0.86f, 0.94f, 1.0f};
+        float[] iceMid = {0.48f, 0.72f, 0.92f};
+        float[] iceDeep = {0.40f, 0.66f, 0.90f};
+        float[] iceBottom = {0.38f, 0.58f, 0.82f};
+
+        // Top snow plane split into colour bands: yellow edges, blue/white snow, warm centre line.
+        float[] xs = {-hw, -hw + 0.18f, -0.45f, -0.08f, 0.08f, 0.45f, hw - 0.18f, hw};
+        float[][] bandCol = {yellow, snowBlue, snowWhite, snowWarm, snowWhite, snowBlue, yellow};
+        for (int i = 0; i < bandCol.length; i++) {
+            float[] c = bandCol[i];
+            rampQuad(b, 0, ny, nz,
+                    xs[i], 0, -hl, xs[i], RAMP_H, hl, xs[i + 1], RAMP_H, hl, xs[i + 1], 0, -hl,
+                    c[0], c[1], c[2]);
+        }
+
+        // Side walls: light ice strip along the slope, deeper blue triangle underneath.
+        float drop = 0.24f;
+        float pz = -hl + drop * RAMP_LEN / RAMP_H;
+        for (int side = -1; side <= 1; side += 2) {
+            float x = side * hw;
+            if (side > 0) {
+                rampQuad(b, 1, 0, 0,
+                        x, 0, -hl, x, RAMP_H, hl, x, RAMP_H - drop, hl, x, 0, pz,
+                        iceTop[0], iceTop[1], iceTop[2]);
+                rampTri(b, 1, 0, 0,
+                        x, 0, pz, x, RAMP_H - drop, hl, x, 0, hl,
+                        iceMid[0], iceMid[1], iceMid[2]);
+            } else {
+                rampQuad(b, -1, 0, 0,
+                        x, 0, -hl, x, 0, pz, x, RAMP_H - drop, hl, x, RAMP_H, hl,
+                        iceTop[0], iceTop[1], iceTop[2]);
+                rampTri(b, -1, 0, 0,
+                        x, 0, pz, x, 0, hl, x, RAMP_H - drop, hl,
+                        iceMid[0], iceMid[1], iceMid[2]);
+            }
+        }
+
+        // Exit wall at z = +hl split into ice base and white snow lip.
+        rampQuad(b, 0, 0, 1,
+                -hw, 0, hl, hw, 0, hl, hw, RAMP_H - drop, hl, -hw, RAMP_H - drop, hl,
+                iceDeep[0], iceDeep[1], iceDeep[2]);
+        rampQuad(b, 0, 0, 1,
+                -hw, RAMP_H - drop, hl, hw, RAMP_H - drop, hl, hw, RAMP_H, hl, -hw, RAMP_H, hl,
+                snowWhite[0], snowWhite[1], snowWhite[2]);
+
+        // Bottom face closes the wedge; the entry edge is a zero-height line.
+        rampQuad(b, 0, -1, 0,
+                -hw, 0, -hl, hw, 0, -hl, hw, 0, hl, -hw, 0, hl,
+                iceBottom[0], iceBottom[1], iceBottom[2]);
+
+        // Red/white striped marker poles with yellow caps along both edges.
+        for (int side = -1; side <= 1; side += 2) {
+            float x = side * (hw - 0.09f);
+            for (int k = 0; k < 3; k++) {
+                float z = -1.75f + k * 1.75f;
+                float baseY = RAMP_H * (z + hl) / RAMP_LEN;
+                rampPole(b, x, z, baseY);
+            }
+        }
+        return b;
+    }
+
+    private static void rampPole(MeshBuilder b, float x, float z, float baseY) {
+        float[] red = {0.92f, 0.22f, 0.26f};
+        float[] white = {0.97f, 0.97f, 0.98f};
+        float[] yellow = {1.0f, 0.82f, 0.18f};
+        float w = 0.11f;
+        float y0 = baseY - 0.05f;
+        b.box(x, y0 + 0.12f, z, w, 0.24f, w, white[0], white[1], white[2]);
+        b.box(x, y0 + 0.36f, z, w, 0.24f, w, red[0], red[1], red[2]);
+        b.box(x, y0 + 0.60f, z, w, 0.24f, w, white[0], white[1], white[2]);
+        b.box(x, y0 + 0.73f, z, w + 0.06f, 0.14f, w + 0.06f, yellow[0], yellow[1], yellow[2]);
+    }
+
+    private static void rampQuad(MeshBuilder b, float nx, float ny, float nz,
+                                 float ax, float ay, float az, float bx, float by, float bz,
+                                 float cx, float cy, float cz, float dx, float dy, float dz,
+                                 float r, float g, float bl) {
+        int i0 = b.vertex(ax, ay, az, nx, ny, nz, r, g, bl, 1f);
+        int i1 = b.vertex(bx, by, bz, nx, ny, nz, r, g, bl, 1f);
+        int i2 = b.vertex(cx, cy, cz, nx, ny, nz, r, g, bl, 1f);
+        int i3 = b.vertex(dx, dy, dz, nx, ny, nz, r, g, bl, 1f);
+        b.quad(i0, i1, i2, i3);
+    }
+
+    private static void rampTri(MeshBuilder b, float nx, float ny, float nz,
+                                float ax, float ay, float az, float bx, float by, float bz,
+                                float cx, float cy, float cz, float r, float g, float bl) {
+        int i0 = b.vertex(ax, ay, az, nx, ny, nz, r, g, bl, 1f);
+        int i1 = b.vertex(bx, by, bz, nx, ny, nz, r, g, bl, 1f);
+        int i2 = b.vertex(cx, cy, cz, nx, ny, nz, r, g, bl, 1f);
+        b.tri(i0, i1, i2);
+    }
+
     /** Obstacle meshes. Origin at ground centre, facing +Z. */
     static MeshBuilder buildSnowman() {
         MeshBuilder b = new MeshBuilder();

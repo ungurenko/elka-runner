@@ -3,13 +3,16 @@ package com.ungurenko.elkarunner;
 import java.util.ArrayList;
 import java.util.Random;
 
-/** Pure gameplay state: lanes, jump, obstacles, stars, lives, score. Updated on the GL thread. */
+/**
+ * Pure gameplay state for the open-slope runner: free lateral steering, ramps, tricks,
+ * obstacles, stars, lives and score. Updated on the GL thread.
+ */
 final class GameState {
-    static final float[] LANE_R = WorldBuilder.LANE_R;
-    static final float TRACK_MID = WorldBuilder.TRACK_MID;
-
     static final int OB_SNOWMAN = 0, OB_GIFT_RED = 1, OB_GIFT_TEAL = 2, OB_ICE = 3;
     static final float OB_CLEAR_Y = 0.62f;
+    static final float RAMP_W = CharacterBuilder.RAMP_W;
+    static final float RAMP_LEN = CharacterBuilder.RAMP_LEN;
+    static final float RAMP_H = CharacterBuilder.RAMP_H;
 
     interface Listener {
         void onHit();
@@ -18,41 +21,56 @@ final class GameState {
     }
 
     static final class Obstacle {
-        float angleAbs;
-        int lane;
+        float x;
+        float s;
         int type;
         float scale;
+        float yaw;
         boolean crossed;
     }
 
+    static final class Ramp {
+        float x;
+        float s;
+        boolean used;
+    }
+
     static final class StarItem {
-        float angleAbs;
-        int lane;
-        boolean taken;
+        float x;
+        float s;
+        float y;
         float phase;
+        boolean taken;
     }
 
     // Player state (read by renderer / HUD on other threads).
-    volatile float theta = 0f;
-    private float thetaAbs = 0f;
-    volatile float laneR = TRACK_MID;
-    float laneTargetR = TRACK_MID;
-    volatile int lane = 1;
+    volatile float x = 0f;
     volatile float y = 0f;
-    float vy = 0f;
-    boolean grounded = true;
+    volatile float vx = 0f;
+    volatile float vy = 0f;
     volatile float speed = 13f;
-    volatile float distance = 0f;
+    volatile float distance = WorldBuilder.START_S;
+    volatile float trickAngle = 0f;
+    volatile boolean trickActive = false;
+    volatile boolean grounded = true;
     volatile int stars = 0;
     volatile int lives = 3;
     volatile int score = 0;
+    volatile int tricks = 0;
     volatile float invuln = 0f;
     volatile float runTime = 0f;
     volatile boolean gameOver = false;
 
     final ArrayList<Obstacle> obstacles = new ArrayList<>();
+    final ArrayList<Ramp> ramps = new ArrayList<>();
     final ArrayList<StarItem> starsList = new ArrayList<>();
-    private float nextSpawnS = 55f;
+
+    private float airTime = 0f;
+    private Ramp currentRamp = null;
+    private float nextRampS = WorldBuilder.START_S + 30f;
+    private float nextWaveS = WorldBuilder.START_S + 50f;
+    private float nextStarS = WorldBuilder.START_S + 12f;
+    private boolean firstRamp = true;
     private final Random rnd = new Random();
     private final Sfx sfx;
     private final Listener listener;
@@ -75,94 +93,183 @@ final class GameState {
     }
 
     void reset() {
-        theta = 0f;
-        thetaAbs = 0f;
-        lane = 1;
-        laneR = TRACK_MID;
-        laneTargetR = TRACK_MID;
+        x = 0f;
         y = 0f;
+        vx = 0f;
         vy = 0f;
         grounded = true;
+        trickActive = false;
+        trickAngle = 0f;
+        airTime = 0f;
+        distance = WorldBuilder.START_S;
         speed = 13f;
-        distance = 0f;
         stars = 0;
         lives = 3;
+        tricks = 0;
         score = 0;
         invuln = 0f;
         runTime = 0f;
         gameOver = false;
         obstacles.clear();
+        ramps.clear();
         starsList.clear();
-        nextSpawnS = 55f;
+        currentRamp = null;
+        nextRampS = WorldBuilder.START_S + 30f;
+        nextWaveS = WorldBuilder.START_S + 50f;
+        nextStarS = WorldBuilder.START_S + 12f;
+        firstRamp = true;
         rnd.setSeed(System.nanoTime());
     }
 
-    void update(float dt, int moveInput, boolean jumpInput) {
+    void update(float dt, float steer, float impulse, boolean jumpInput) {
         if (gameOver) return;
         runTime += dt;
-        if (invuln > 0f) invuln = Math.max(0f, invuln - dt);
+        invuln = Math.max(0f, invuln - dt);
 
-        if (moveInput != 0) {
-            int nl = Math.max(0, Math.min(2, lane + moveInput));
-            if (nl != lane) {
-                lane = nl;
-                laneTargetR = LANE_R[lane];
-                if (sfx != null) sfx.lane();
-            }
+        // Lateral steering: held steer plus short tap impulse.
+        if (steer != 0f) {
+            vx += steer * 26f * dt;
+        } else {
+            vx -= vx * Math.min(1f, dt * 5f);
         }
-        laneR += (laneTargetR - laneR) * Math.min(1f, dt * 12f);
+        if (impulse != 0f) vx += impulse * 3.2f;
+        vx = Math.max(-9.5f, Math.min(9.5f, vx));
+        x += vx * dt;
+        float maxX = WorldBuilder.HALF_WIDTH - 0.6f;
+        if (x > maxX) {
+            x = maxX;
+            vx = 0f;
+        } else if (x < -maxX) {
+            x = -maxX;
+            vx = 0f;
+        }
 
+        // Forward motion and speed ramp-up.
+        speed = 13f + Math.min(15f, Math.max(0f, distance - WorldBuilder.START_S) * 0.012f);
+        distance += speed * dt;
+        score = currentScore();
+
+        // Ramp riding and launch.
+        if (grounded) {
+            Ramp on = null;
+            for (int i = 0; i < ramps.size(); i++) {
+                Ramp r = ramps.get(i);
+                if (distance >= r.s - RAMP_LEN * 0.5f
+                        && distance <= r.s + RAMP_LEN * 0.5f
+                        && Math.abs(x - r.x) <= RAMP_W * 0.5f - 0.2f) {
+                    on = r;
+                    break;
+                }
+            }
+            if (on != null) {
+                float lift = (distance - (on.s - RAMP_LEN * 0.5f)) / RAMP_LEN * RAMP_H;
+                y = lift;
+                currentRamp = on;
+            }
+            // Launch as soon as the front edge is passed while still aligned.
+            if (currentRamp != null
+                    && distance > currentRamp.s + RAMP_LEN * 0.5f
+                    && Math.abs(x - currentRamp.x) <= RAMP_W * 0.5f + 0.25f
+                    && !currentRamp.used) {
+                grounded = false;
+                vy = 9.5f + speed * 0.10f;
+                y = RAMP_H;
+                airTime = 0f;
+                currentRamp.used = true;
+                currentRamp = null;
+                if (sfx != null) sfx.jump();
+            }
+            // Dropped off the side, or past the edge without launching.
+            if (grounded && currentRamp != null) {
+                boolean onRamp = distance >= currentRamp.s - RAMP_LEN * 0.5f
+                        && distance <= currentRamp.s + RAMP_LEN * 0.5f
+                        && Math.abs(x - currentRamp.x) <= RAMP_W * 0.5f - 0.2f;
+                if (!onRamp) {
+                    currentRamp = null;
+                    y = 0f;
+                }
+            }
+            if (grounded && currentRamp == null) y = 0f;
+        }
+
+        // Regular jump from the snow.
         if (jumpInput && grounded) {
             vy = 7.4f;
             grounded = false;
+            airTime = 0f;
+            currentRamp = null;
             if (sfx != null) sfx.jump();
         }
+
+        // Flight and landing.
         if (!grounded) {
+            airTime += dt;
+            if (trickActive) trickAngle += dt * 13.0f;
             vy -= 21.5f * dt;
             y += vy * dt;
-            if (y <= 0f) {
+            if (y <= 0f && vy <= 0f) {
                 y = 0f;
                 vy = 0f;
                 grounded = true;
+                if (trickActive) {
+                    int flips = (int) (trickAngle / (2f * (float) Math.PI));
+                    if (flips > 0) {
+                        tricks += flips;
+                        score = currentScore();
+                        if (sfx != null) sfx.star();
+                        if (listener != null) listener.onStar();
+                    }
+                    trickActive = false;
+                    trickAngle = 0f;
+                }
             }
         }
 
-        speed = 13f + Math.min(17f, distance * 0.011f);
-        float dTheta = speed / laneR * dt;
-        thetaAbs += dTheta;
-        theta = wrap2pi(thetaAbs);
-        distance += speed * dt;
-        score = (int) distance + stars * 10;
+        // Start a flip in the air (not on the jump frame).
+        if (jumpInput && !grounded && !trickActive && airTime > 0.05f) {
+            trickActive = true;
+            trickAngle = 0f;
+            if (sfx != null) sfx.jump();
+        }
 
-        while (nextSpawnS < distance + 108f) spawnWave();
-
-        // Obstacles: crossing check.
+        // Obstacles: crossing and hit check.
         for (int i = obstacles.size() - 1; i >= 0; i--) {
             Obstacle ob = obstacles.get(i);
-            float d = ob.angleAbs - thetaAbs;
-            if (!ob.crossed && d <= 0f && d > -1.2f) {
+            if (!ob.crossed && distance >= ob.s) {
                 ob.crossed = true;
-                if (Math.abs(laneR - LANE_R[ob.lane]) < 1.32f && y < OB_CLEAR_Y) {
-                    if (invuln <= 0f) hit();
-                }
+                if (Math.abs(x - ob.x) < 1.15f && y < OB_CLEAR_Y && invuln <= 0f) hit();
             }
-            if (d < -0.45f) obstacles.remove(i);
+            if (ob.s < distance - 15f || (ob.crossed && ob.s < distance - 10f)) {
+                obstacles.remove(i);
+            }
         }
 
         // Stars: pickup check.
         for (int i = starsList.size() - 1; i >= 0; i--) {
             StarItem s = starsList.get(i);
-            float d = s.angleAbs - thetaAbs;
-            if (!s.taken && Math.abs(d) * TRACK_MID < 1.75f
-                    && Math.abs(laneR - LANE_R[s.lane]) < 1.45f && y < 2.0f) {
+            if (!s.taken && Math.abs(distance - s.s) < 1.9f
+                    && Math.abs(x - s.x) < 1.45f
+                    && Math.abs(y - s.y) < 1.9f) {
                 s.taken = true;
                 stars++;
-                score = (int) distance + stars * 10;
+                score = currentScore();
                 if (sfx != null) sfx.star();
                 if (listener != null) listener.onStar();
             }
-            if (s.taken || d < -0.45f) starsList.remove(i);
+            if (s.taken || s.s < distance - 15f) starsList.remove(i);
         }
+
+        // Spawn ahead and clean up old ramps.
+        while (nextRampS < distance + 170f) spawnRamp();
+        while (nextWaveS < distance + 170f) spawnWave();
+        while (nextStarS < distance + 170f) spawnStarLine();
+        for (int i = ramps.size() - 1; i >= 0; i--) {
+            if (ramps.get(i).s < distance - 20f) ramps.remove(i);
+        }
+    }
+
+    private int currentScore() {
+        return (int) Math.max(0f, distance - WorldBuilder.START_S) + stars * 10 + tricks * 50;
     }
 
     private void hit() {
@@ -177,38 +284,108 @@ final class GameState {
         }
     }
 
-    private void spawnWave() {
-        float ahead = nextSpawnS - distance;
-        float baseAngle = thetaAbs + ahead / TRACK_MID;
-        int roll = rnd.nextInt(100);
-        if (roll < 20) {
-            // Line of golden stars in one lane.
-            int lanePick = rnd.nextInt(3);
-            int count = 4 + rnd.nextInt(3);
-            for (int i = 0; i < count; i++) {
-                StarItem s = new StarItem();
-                s.angleAbs = baseAngle + i * 2.7f / TRACK_MID;
-                s.lane = lanePick;
-                s.phase = i * 0.8f;
-                starsList.add(s);
-            }
-            nextSpawnS += Math.max(9f, speed * (0.8f + rnd.nextFloat() * 0.45f));
-        } else {
-            int blocks;
-            if (roll < 68) blocks = 1;
-            else blocks = 2;
-            int freeLane = rnd.nextInt(3);
-            for (int l = 0; l < 3; l++) {
-                boolean blocked = blocks == 1 ? (l == freeLane) : (l != freeLane);
-                if (!blocked) continue;
-                Obstacle ob = new Obstacle();
-                ob.angleAbs = baseAngle;
-                ob.lane = l;
-                ob.type = rnd.nextInt(4);
-                ob.scale = 0.92f + rnd.nextFloat() * 0.16f;
-                obstacles.add(ob);
-            }
-            nextSpawnS += Math.max(11f, speed * (1.08f + rnd.nextFloat() * 0.62f));
+    private void spawnRamp() {
+        float rx = firstRamp ? 0f : -10.5f + rnd.nextFloat() * 21f;
+        firstRamp = false;
+        Ramp r = new Ramp();
+        r.x = rx;
+        r.s = nextRampS;
+        r.used = false;
+        ramps.add(r);
+        // Arc of five bonus stars over the landing zone.
+        for (int i = 0; i < 5; i++) {
+            StarItem st = new StarItem();
+            st.s = r.s + RAMP_LEN * 0.5f + 2.5f + i * 2.6f;
+            st.x = r.x;
+            st.y = 1.5f + 2.4f * (float) Math.sin(Math.PI * (i + 0.5) / 5.0);
+            st.phase = i * 0.8f;
+            st.taken = false;
+            starsList.add(st);
         }
+        nextRampS += 55f + rnd.nextFloat() * 45f;
+    }
+
+    private void spawnWave() {
+        // Keep obstacle waves clear of ramps (ramp footprint plus landing arc).
+        for (int i = 0; i < ramps.size(); i++) {
+            if (Math.abs(nextWaveS - ramps.get(i).s) < 16f) {
+                nextWaveS += 18f;
+                return;
+            }
+        }
+        // Free corridor centred at freeX; obstacles only in the side zones.
+        float freeX = -9.5f + rnd.nextFloat() * 19f;
+        float leftLo = -13f, leftHi = freeX - 2.9f;
+        float rightLo = freeX + 2.9f, rightHi = 13f;
+        int leftCap = (leftHi - leftLo) >= 3f ? 2 : 1;
+        int rightCap = (rightHi - rightLo) >= 3f ? 2 : 1;
+        int total = 1 + rnd.nextInt(3);
+        int leftCount = 0, rightCount = 0;
+        for (int i = 0; i < total; i++) {
+            boolean placeLeft;
+            if (leftCount >= leftCap) placeLeft = false;
+            else if (rightCount >= rightCap) placeLeft = true;
+            else placeLeft = rnd.nextBoolean();
+            if (placeLeft) leftCount++;
+            else rightCount++;
+        }
+        spawnZone(leftLo, leftHi, leftCount, freeX);
+        spawnZone(rightLo, rightHi, rightCount, freeX);
+        nextWaveS += Math.max(16f, speed * (0.9f + rnd.nextFloat() * 0.4f));
+    }
+
+    private void spawnZone(float lo, float hi, int count, float freeX) {
+        if (count <= 0) return;
+        if (count == 1) {
+            spawnObstacle(lo + rnd.nextFloat() * (hi - lo), freeX);
+            return;
+        }
+        // Two obstacles at least 3 m apart inside the zone.
+        float span = Math.max(0f, hi - lo - 3f);
+        float x0 = lo + rnd.nextFloat() * span;
+        float x1 = x0 + 3f + rnd.nextFloat() * Math.max(0f, hi - x0 - 3f);
+        spawnObstacle(x0, freeX);
+        spawnObstacle(x1, freeX);
+    }
+
+    private void spawnObstacle(float ox, float freeX) {
+        if (Math.abs(ox - freeX) < 2.9f) {
+            ox = freeX + (ox < freeX ? -2.9f : 2.9f);
+        }
+        if (ox < -13f) ox = -13f;
+        if (ox > 13f) ox = 13f;
+        Obstacle ob = new Obstacle();
+        ob.x = ox;
+        ob.s = nextWaveS;
+        ob.type = rnd.nextInt(4);
+        ob.scale = 0.92f + rnd.nextFloat() * 0.16f;
+        ob.yaw = rnd.nextFloat() * 360f;
+        ob.crossed = false;
+        obstacles.add(ob);
+    }
+
+    private void spawnStarLine() {
+        float sx = -10f + rnd.nextFloat() * 20f;
+        int count = 5 + rnd.nextInt(2);
+        for (int i = 0; i < count; i++) {
+            float ss = nextStarS + i * 2.6f;
+            boolean blocked = false;
+            for (int j = 0; j < obstacles.size(); j++) {
+                Obstacle ob = obstacles.get(j);
+                if (Math.abs(ss - ob.s) < 3f && Math.abs(sx - ob.x) < 2f) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) continue;
+            StarItem st = new StarItem();
+            st.x = sx;
+            st.s = ss;
+            st.y = 1.1f;
+            st.phase = i * 0.8f;
+            st.taken = false;
+            starsList.add(st);
+        }
+        nextStarS += 30f + rnd.nextFloat() * 35f;
     }
 }

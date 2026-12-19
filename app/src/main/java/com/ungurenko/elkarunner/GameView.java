@@ -16,7 +16,8 @@ public class GameView extends GLSurfaceView {
     private final GameState state;
     private final GameRenderer renderer;
     private volatile int mode = MODE_MENU;
-    private volatile int pendingLeft, pendingRight, pendingJump;
+    private volatile boolean leftHeld, rightHeld;
+    private volatile int tapLeft, tapRight, pendingJump;
     private float timeSec = 0f;
     private long lastNs = 0L;
     private long perfStartNs = 0L;
@@ -42,12 +43,22 @@ public class GameView extends GLSurfaceView {
         setFocusableInTouchMode(false);
     }
 
-    void setMode(int m) { mode = m; }
+    void setMode(int m) { if (m != MODE_PLAYING) releaseAll(); mode = m; }
     int getMode() { return mode; }
 
-    void queueLeft() { pendingLeft++; }
-    void queueRight() { pendingRight++; }
+    void leftDown() { leftHeld = true; tapLeft++; }
+    void leftUp() { leftHeld = false; }
+    void rightDown() { rightHeld = true; tapRight++; }
+    void rightUp() { rightHeld = false; }
     void queueJump() { pendingJump++; }
+
+    void releaseAll() {
+        leftHeld = false;
+        rightHeld = false;
+        tapLeft = 0;
+        tapRight = 0;
+        pendingJump = 0;
+    }
 
     void onDrawFrame(GL10 unused) {
         long now = System.nanoTime();
@@ -60,20 +71,16 @@ public class GameView extends GLSurfaceView {
 
         int m = mode;
         if (m == MODE_PLAYING) {
-            int mv = 0;
-            if (pendingLeft > 0 && pendingRight > 0) {
-                pendingLeft = 0; pendingRight = 0;
-            } else if (pendingLeft > 0) {
-                mv = -1; pendingLeft = 0; pendingRight = 0;
-            } else if (pendingRight > 0) {
-                mv = 1; pendingRight = 0; pendingLeft = 0;
-            }
+            float steer = (rightHeld ? 1f : 0f) - (leftHeld ? 1f : 0f);
+            float impulse = 0f;
+            if (tapLeft > 0) { impulse = -1f; tapLeft = 0; }
+            else if (tapRight > 0) { impulse = 1f; tapRight = 0; }
             boolean jump = pendingJump > 0;
             pendingJump = 0;
-            state.update(dt, mv, jump);
+            state.update(dt, steer, impulse, jump);
             if (state.gameOver && mode == MODE_PLAYING) mode = MODE_GAMEOVER;
         } else {
-            pendingLeft = pendingRight = pendingJump = 0;
+            releaseAll();
         }
 
         renderer.draw(timeSec, dt, mode);

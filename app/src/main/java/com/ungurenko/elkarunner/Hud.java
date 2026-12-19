@@ -49,7 +49,7 @@ final class Hud {
 
         // ---------- Menu screen ----------
         LinearLayout menuCard = makeCard(440);
-        menuCard.addView(makeText("СНОУБОРД  ·  ЁЛКА  ·  ГОРЫ", 12, 0xFF9FD3FF, "sans-serif-medium", 0.22f, Gravity.CENTER));
+        menuCard.addView(makeText("СВОБОДНЫЙ СПУСК  ·  ЁЛКА  ·  ГОРЫ", 12, 0xFF9FD3FF, "sans-serif-medium", 0.18f, Gravity.CENTER));
         TextView title = makeText("ЁЛКА-РАННЕР", 44, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER);
         title.setShadowLayer(14f, 0f, 4f, 0xCC000000);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -84,19 +84,20 @@ final class Hud {
         LinearLayout howCard = makeCard(500);
         howCard.addView(makeText("Как играть", 30, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER));
         TextView body = makeText(
-                "Ты мчишься на сноуборде вокруг огромной новогодней ёлки.\n\n" +
-                "Влево / вправо (или вверх / вниз) — перестроиться между полосами\n" +
-                "OK — прыжок через препятствия\n" +
+                "Ты свободно спускаешься с горы на сноуборде.\n\n" +
+                "Влево / вправо — манёвр (держи кнопку, чтобы поворачивать)\n" +
+                "OK — прыжок, а в воздухе — сальто-трюк (+50 очков за оборот)\n" +
+                "Трамплины подбрасывают высоко — приземляйся после трюка\n" +
                 "Back — пауза\n\n" +
                 "Объезжай снеговиков, подарки и льдины, собирай золотые звёзды. " +
                 "У тебя три жизни, а скорость растёт с каждым метром!",
-                17, WHITE, "sans-serif", 0f, Gravity.START);
-        body.setLineSpacing(dp(4), 1f);
+                16, WHITE, "sans-serif", 0f, Gravity.START);
+        body.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = dp(14);
+        hlp.topMargin = dp(12);
         howCard.addView(body, hlp);
         btnHowBack = makeButton("Понятно", true, 22);
-        howCard.addView(btnHowBack, buttonLp(dp(20)));
+        howCard.addView(btnHowBack, buttonLp(dp(16)));
         howOverlay = wrapOverlay(howCard);
 
         // ---------- Pause ----------
@@ -112,7 +113,7 @@ final class Hud {
 
         // ---------- Game over ----------
         LinearLayout overCard = makeCard(420);
-        overCard.addView(makeText("ЗАЕЗД ОКОНЧЕН", 15, 0xFF9FD3FF, "sans-serif-medium", 0.2f, Gravity.CENTER));
+        overCard.addView(makeText("СПУСК ОКОНЧЕН", 15, 0xFF9FD3FF, "sans-serif-medium", 0.2f, Gravity.CENTER));
         overScore = makeText("0", 54, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER);
         overScore.setShadowLayer(12f, 0f, 4f, 0xCC000000);
         LinearLayout.LayoutParams oslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -284,7 +285,7 @@ final class Hud {
     }
 
     private void buildHint() {
-        hintView = makeText("Влево / вправо — сменить полосу     OK — прыжок     Back — пауза", 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
+        hintView = makeText("Влево / вправо — манёвр     OK — прыжок и трюк     Back — пауза", 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xB30D1740);
         bg.setCornerRadius(dp(22));
@@ -349,13 +350,13 @@ final class Hud {
         focus(btnResume);
     }
 
-    void showGameOver(int score, int best, boolean record, int stars) {
+    void showGameOver(int score, int best, boolean record, int stars, int tricks) {
         hideAllOverlays();
         hudBar.setVisibility(View.GONE);
         hintView.setVisibility(View.GONE);
         hintView.animate().cancel();
         overScore.setText(fmt(score));
-        overStars.setText("Звёзд собрано: " + stars);
+        overStars.setText("Звёзд: " + stars + "   ·   трюков: " + tricks);
         if (record) {
             overBest.setText("Новый рекорд!");
             overBest.setTextColor(GOLD);

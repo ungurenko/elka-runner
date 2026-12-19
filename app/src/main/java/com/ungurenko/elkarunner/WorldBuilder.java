@@ -4,136 +4,199 @@ import android.opengl.Matrix;
 
 import java.util.Random;
 
-/** Builds all static geometry: ground, track, Christmas tree, forest, sky panorama, garland lights. */
+/** Builds static geometry: endless slope sections, big tree, side forest, panorama, garland lights. */
 final class WorldBuilder {
-    static final float[] LANE_R = {15.0f, 18.0f, 21.0f};
-    static final float TRACK_MID = 18.0f;
-    static final float TRACK_IN = 13.6f;
-    static final float TRACK_OUT = 22.4f;
+    static final float SLOPE = 0.16f;
+    static final float HALF_WIDTH = 15f;
+    static final float SECTION_LEN = 160f;
+    static final int SECTIONS = 5;
+    static final float START_S = 12f;
+    static final float TREE_X = 0f, TREE_S = 0f;
     static final float STAR_Y = 13.7f;
+
+    private static final float SIDE_WIDTH = 30f;
+    private static final float SIDE_RISE = 12f;
+    private static final float BERM_H = 0.58f;
+
+    // Non-uniform columns: 2 m in the play area, coarser towards +/-60.
+    private static final float[] X_COLS = {
+            -60f, -48f, -38f, -30f, -24f, -20f, -17f, -16f,
+            -14f, -12f, -10f, -8f, -6f, -4f, -2f, 0f,
+            2f, 4f, 6f, 8f, 10f, 12f, 14f, 16f,
+            17f, 20f, 24f, 30f, 38f, 48f, 60f
+    };
 
     private WorldBuilder() {}
 
-    interface HeightFn { float h(float r, float a); }
-    interface ColorFn { void color(float r, float a, float h, float[] out); }
-
-    static float groundH(float r, float a) {
-        float t = Math.max(0f, r - 23.6f);
-        float ramp = Math.min(1f, t / 70f);
-        float base = ramp * ramp * 8.5f;
-        float waves = (float) (Math.sin(r * 0.16 + a * 2.0) * 1.5 + Math.sin(a * 5.0 + r * 0.07) * 1.2) * Math.min(1f, t / 18f);
-        float details = (float) (Math.sin(a * 11.0 + r * 0.3) * 0.35) * Math.min(1f, t / 10f);
-        return base + waves + details;
+    /** Absolute surface height at cross position x and path position s. */
+    static float terrainH(float x, float s) {
+        return -SLOPE * s + hills(x, s) + sideRise(x) + edgeBerm(x);
     }
 
-    private static void polarGrid(MeshBuilder b, float[] radii, int segs, HeightFn hf, ColorFn cf) {
-        int rows = radii.length;
-        int base = b.vertexCount();
-        float[] c = new float[3];
-        for (int k = 0; k < rows; k++) {
-            float r = radii[k];
-            for (int i = 0; i <= segs; i++) {
-                float a = (float) (Math.PI * 2 * i / segs);
-                float sa = (float) Math.sin(a), ca = (float) Math.cos(a);
-                float h = hf.h(r, a);
-                float nx = 0, ny = 1, nz = 0;
-                if (r > 0.05f) {
-                    float dr = Math.max(0.06f, r * 0.015f + 0.06f);
-                    float da = 0.02f;
-                    float hrP = hf.h(r + dr, a), hrM = hf.h(Math.max(0.0001f, r - dr), a);
-                    float haP = hf.h(r, a + da), haM = hf.h(r, a - da);
-                    float drx = sa, dry = (hrP - hrM) / (2f * dr), drz = ca;
-                    float dax = r * ca, day = (haP - haM) / (2f * da), daz = -r * sa;
-                    nx = dry * daz - drz * day;
-                    ny = drz * dax - drx * daz;
-                    nz = drx * day - dry * dax;
-                    float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-                    if (nl < 1e-6f) { nx = 0; ny = 1; nz = 0; } else { nx /= nl; ny /= nl; nz /= nl; }
-                    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-                }
-                cf.color(r, a, h, c);
-                b.vertex(r * sa, h, r * ca, nx, ny, nz, c[0], c[1], c[2], 1f);
-            }
-        }
-        for (int k = 0; k < rows - 1; k++) {
-            for (int i = 0; i < segs; i++) {
-                int p0 = base + k * (segs + 1) + i;
-                int p1 = p0 + 1;
-                int p2 = p0 + segs + 1;
-                int p3 = p2 + 1;
-                b.quad(p0, p1, p3, p2);
-            }
-        }
+    // Periodic in s with period SECTION_LEN, bounded by 0.55 m; gentle tilt along x.
+    private static float hills(float x, float s) {
+        double ph = 2.0 * Math.PI * s / SECTION_LEN;
+        double tilt = 0.18 * Math.sin(x * 0.16) + 0.07 * Math.sin(x * 0.33);
+        return 0.34f * (float) Math.sin(3.0 * ph + tilt)
+                + 0.21f * (float) Math.sin(5.0 * ph - 0.8 * tilt);
     }
 
-    static MeshBuilder buildGround() {
+    // Side walls of the valley: rise up to 12 m at |x| = 45 and stay flat beyond.
+    private static float sideRise(float x) {
+        float t = Math.abs(x) - HALF_WIDTH;
+        if (t <= 0f) return 0f;
+        float u = Math.min(1f, t / SIDE_WIDTH);
+        return u * u * SIDE_RISE;
+    }
+
+    // Snow berm along the play edge, zero inside gameplay bounds (|x| <= 14.4).
+    private static float edgeBerm(float x) {
+        float t = Math.abs(x);
+        if (t <= 14.4f || t >= 17.0f) return 0f;
+        if (t <= 15.8f) {
+            float v = (t - 14.4f) / 1.4f;
+            return BERM_H * (0.5f - 0.5f * (float) Math.cos(Math.PI * v));
+        }
+        float v = (t - 15.8f) / 1.2f;
+        return BERM_H * (0.5f + 0.5f * (float) Math.cos(Math.PI * v));
+    }
+
+    private static void slopeColor(float x, float s, float[] c) {
+        double ph = 2.0 * Math.PI * s / SECTION_LEN;
+        float ax = Math.abs(x);
+        float r, g, b;
+        if (ax <= HALF_WIDTH) {
+            // Packed piste: cooler snow with faint longitudinal board tracks.
+            float groove = 0.030f * (float) Math.sin(x * 1.55f + 0.4f)
+                    + 0.018f * (float) Math.sin(x * 2.65f + 3.0 * ph);
+            float v = 0.985f + 0.015f * (float) Math.sin(x * 0.47f + 2.0 * ph);
+            r = (0.875f + groove * 0.8f) * v;
+            g = (0.93f + groove * 0.5f) * v;
+            b = v;
+        } else {
+            // Natural snow and side slopes.
+            float m = 0.95f + 0.05f * (float) Math.sin(ax * 0.33f - 5.0 * ph);
+            r = 0.93f * m;
+            g = 0.95f * m;
+            b = 1.0f * m;
+        }
+        float berm = edgeBerm(x);
+        if (berm > 0.05f && ax < 18f) {
+            float t = Math.min(1f, berm / BERM_H) * 0.6f;
+            r += (0.96f - r) * t;
+            g += (0.98f - g) * t;
+            b += (1.0f - b) * t;
+        }
+        c[0] = Math.min(1f, r);
+        c[1] = Math.min(1f, g);
+        c[2] = Math.min(1f, b);
+    }
+
+    /** One repeating slope section, s in [0, SECTION_LEN], forward = -Z. */
+    static MeshBuilder buildSlope() {
         MeshBuilder b = new MeshBuilder();
+        int rows = 41;
+        float ds = SECTION_LEN / (rows - 1);
+        int cols = X_COLS.length;
+        float[] col = new float[3];
+        float e = 0.25f;
 
-        // Outer snow field.
-        float[] outerR = {23.6f, 25f, 27f, 30f, 34f, 39f, 45f, 53f, 63f, 76f, 92f, 112f, 136f, 168f};
-        polarGrid(b, outerR, 88,
-                (r, a) -> groundH(r, a),
-                (r, a, h, c) -> {
-                    float m = 0.95f + 0.05f * (float) Math.sin(a * 7f + r * 0.4f);
-                    c[0] = 0.93f * m; c[1] = 0.95f * m; c[2] = 1.0f * m;
-                });
+        for (int i = 0; i < rows; i++) {
+            float s = i * ds;
+            for (int j = 0; j < cols; j++) {
+                float x = X_COLS[j];
+                float y = terrainH(x, s);
+                float hx = (terrainH(x + e, s) - terrainH(x - e, s)) / (2f * e);
+                float hs = (terrainH(x, s + e) - terrainH(x, s - e)) / (2f * e);
+                float nx = -hx, ny = 1f, nz = hs;
+                float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                nx /= nl; ny /= nl; nz /= nl;
+                slopeColor(x, s, col);
+                b.vertex(x, y, -s, nx, ny, nz, col[0], col[1], col[2], 1f);
+            }
+        }
+        for (int i = 0; i < rows - 1; i++) {
+            for (int j = 0; j < cols - 1; j++) {
+                int p00 = i * cols + j;
+                int p01 = p00 + 1;
+                int p10 = p00 + cols;
+                int p11 = p10 + 1;
+                b.quad(p00, p01, p11, p10);
+            }
+        }
 
-        // Inner snow field around the tree.
-        float[] innerR = {0f, 1.2f, 2.8f, 4.6f, 6.4f, 8.2f, 9.8f, 11.2f, 12.55f};
-        polarGrid(b, innerR, 44,
-                (r, a) -> 0.10f + 0.10f * (float) Math.sin(a * 3f + r * 0.9f) * Math.max(0f, 1f - r / 12.6f),
-                (r, a, h, c) -> {
-                    float m = 0.96f + 0.04f * (float) Math.sin(a * 5f + r * 0.7f);
-                    c[0] = 0.94f * m; c[1] = 0.96f * m; c[2] = 1.0f * m;
-                });
-
-        // Track ring: packed snow with ice lane stripes.
-        float[] trackR = {13.6f, 14.2f, 15.0f, 15.8f, 16.1f, 16.40f, 16.50f, 16.60f, 16.9f, 17.2f,
-                18.0f, 18.8f, 19.1f, 19.40f, 19.50f, 19.60f, 19.9f, 20.2f, 21.0f, 21.8f, 22.4f};
-        polarGrid(b, trackR, 144,
-                (r, a) -> 0.02f,
-                (r, a, h, c) -> {
-                    float cr, cg, cb;
-                    boolean stripe = Math.abs(r - 16.5f) < 0.061f || Math.abs(r - 19.5f) < 0.061f;
-                    boolean nearStripe = Math.abs(r - 16.5f) < 0.27f || Math.abs(r - 19.5f) < 0.27f;
-                    if (stripe) { cr = 0.56f; cg = 0.72f; cb = 0.97f; }
-                    else if (nearStripe) { cr = 0.80f; cg = 0.87f; cb = 0.99f; }
-                    else { cr = 0.89f; cg = 0.94f; cb = 1.0f; }
-                    if (r < 13.95f || r > 22.05f) { cr = 0.84f; cg = 0.89f; cb = 0.99f; }
-                    float streak = 0.975f + 0.025f * (float) Math.sin(a * 26f + r * 1.9f);
-                    c[0] = cr * streak; c[1] = cg * streak; c[2] = cb * streak;
-                });
-
-        // Snow berms on both track edges.
-        float[] inBermR = {12.55f, 12.72f, 12.92f, 13.14f, 13.38f, 13.6f};
-        float[] inBermH = {0.02f, 0.34f, 0.58f, 0.40f, 0.16f, 0.02f};
-        polarGrid(b, inBermR, 110,
-                (r, a) -> lerpTable(inBermR, inBermH, r),
-                (r, a, h, c) -> {
-                    float t = Math.min(1f, h / 0.58f);
-                    c[0] = 0.86f + 0.14f * t; c[1] = 0.91f + 0.09f * t; c[2] = 0.99f + 0.01f * t;
-                });
-        float[] outBermR = {22.4f, 22.62f, 22.84f, 23.08f, 23.34f, 23.6f};
-        float[] outBermH = {0.02f, 0.30f, 0.54f, 0.40f, 0.16f, 0.0f};
-        polarGrid(b, outBermR, 110,
-                (r, a) -> lerpTable(outBermR, outBermH, r),
-                (r, a, h, c) -> {
-                    float t = Math.min(1f, h / 0.54f);
-                    c[0] = 0.86f + 0.14f * t; c[1] = 0.91f + 0.09f * t; c[2] = 0.99f + 0.01f * t;
-                });
-
+        // Low winter forest on the side slopes (kept clear of section seams).
+        SideTree[] trees = sideTrees();
+        for (int i = 0; i < trees.length; i++) {
+            SideTree t = trees[i];
+            fir(b, t.x, t.baseY, -t.s, t.h, t.widthK);
+        }
+        // Snow mounds near the valley sides.
+        Random rnd = new Random(37);
+        for (int i = 0; i < 3; i++) {
+            boolean left = (i % 2) == 0;
+            float ax = 18f + rnd.nextFloat() * 10f;
+            float x = left ? -ax : ax;
+            float s = 14f + rnd.nextFloat() * (SECTION_LEN - 28f);
+            float sx = 1.6f + rnd.nextFloat() * 1.8f;
+            float y = terrainH(x, s) - 0.25f;
+            b.sphere(x, y, -s, sx, 0.6f + rnd.nextFloat() * 0.45f, sx * 0.8f,
+                    8, 5, 0.95f, 0.97f, 1.0f);
+        }
         return b;
     }
 
-    private static float lerpTable(float[] xs, float[] ys, float x) {
-        for (int i = 0; i < xs.length - 1; i++) {
-            if (x <= xs[i + 1]) {
-                float t = (x - xs[i]) / (xs[i + 1] - xs[i]);
-                t = Math.max(0f, Math.min(1f, t));
-                return ys[i] + (ys[i + 1] - ys[i]) * t;
+    private static final class SideTree {
+        float x, s, h, widthK, baseY;
+    }
+
+    private static SideTree[] sideTrees() {
+        Random rnd = new Random(23);
+        SideTree[] trees = new SideTree[16];
+        for (int i = 0; i < trees.length; i++) {
+            SideTree t = new SideTree();
+            boolean left = (i % 2) == 0;
+            float ax = 20f + rnd.nextFloat() * 32f;
+            t.x = left ? -ax : ax;
+            t.s = 8f + rnd.nextFloat() * (SECTION_LEN - 16f);
+            t.h = 4.0f + rnd.nextFloat() * 3.0f;
+            t.widthK = 0.32f + rnd.nextFloat() * 0.10f;
+            t.baseY = terrainH(t.x, t.s) - 0.25f;
+            trees[i] = t;
+        }
+        return trees;
+    }
+
+    private static final float[][] LIGHT_PALETTE = {
+            {1.0f, 0.30f, 0.34f}, {1.0f, 0.80f, 0.24f}, {0.30f, 0.86f, 1.0f},
+            {1.0f, 0.44f, 0.84f}, {0.48f, 0.95f, 0.46f}, {1.0f, 0.62f, 0.26f}
+    };
+
+    /** Garland beads wrapping the side-slope firs; positions in one section's world coordinates. */
+    static float[][] buildSideLights() {
+        SideTree[] trees = sideTrees();
+        int perTree = 18;
+        int n = trees.length * perTree;
+        float[] pos = new float[n * 3];
+        float[] col = new float[n * 4];
+        int k = 0;
+        for (int i = 0; i < trees.length; i++) {
+            SideTree t = trees[i];
+            for (int j = 0; j < perTree; j++) {
+                float u = j / (float) (perTree - 1);
+                float y = t.baseY + t.h * (0.26f + 0.62f * u);
+                float rr = t.h * t.widthK * (0.96f - 0.72f * u);
+                float a = u * 4.0f * (float) (Math.PI * 2) + i * 1.3f;
+                pos[k * 3] = t.x + rr * (float) Math.cos(a);
+                pos[k * 3 + 1] = y;
+                pos[k * 3 + 2] = -t.s + rr * (float) Math.sin(a);
+                float[] c = LIGHT_PALETTE[(k + i) % LIGHT_PALETTE.length];
+                col[k * 4] = c[0]; col[k * 4 + 1] = c[1]; col[k * 4 + 2] = c[2];
+                col[k * 4 + 3] = (k * 0.37f + i * 0.21f) % 1f;
+                k++;
             }
         }
-        return ys[ys.length - 1];
+        return new float[][]{pos, col};
     }
 
     static float treeRadiusAt(float y) {
@@ -197,7 +260,8 @@ final class WorldBuilder {
                              float[] body, float[] ribbon) {
         float[] m = new float[16];
         Matrix.setIdentityM(m, 0);
-        Matrix.translateM(m, 0, x, 0.10f, z);
+        float baseY = terrainH(TREE_X + x, TREE_S - z) - terrainH(TREE_X, TREE_S);
+        Matrix.translateM(m, 0, x, baseY + 0.10f, z);
         Matrix.rotateM(m, 0, yaw, 0, 1, 0);
         float br = Math.min(1f, body[0] * 1.12f + 0.04f);
         float bg = Math.min(1f, body[1] * 1.12f + 0.04f);
@@ -216,10 +280,7 @@ final class WorldBuilder {
         int n = 340;
         float[] pos = new float[n * 3];
         float[] col = new float[n * 4];
-        float[][] palette = {
-                {1.0f, 0.30f, 0.34f}, {1.0f, 0.80f, 0.24f}, {0.30f, 0.86f, 1.0f},
-                {1.0f, 0.44f, 0.84f}, {0.48f, 0.95f, 0.46f}, {1.0f, 0.62f, 0.26f}
-        };
+        float[][] palette = LIGHT_PALETTE;
         for (int k = 0; k < n; k++) {
             float t = k / (float) (n - 1);
             float y = 2.9f + 9.5f * t;
@@ -233,27 +294,6 @@ final class WorldBuilder {
             col[k * 4 + 3] = (k * 0.37f) % 1f;
         }
         return new float[][]{pos, col};
-    }
-
-    static MeshBuilder buildForest() {
-        MeshBuilder b = new MeshBuilder();
-        Random rnd = new Random(11);
-        for (int i = 0; i < 48; i++) {
-            float a = (float) (rnd.nextDouble() * Math.PI * 2);
-            float r = 33.5f + (float) Math.pow(rnd.nextDouble(), 1.25) * 27f;
-            float h = 5.0f + rnd.nextFloat() * 4.6f;
-            float y = groundH(r, a) - 0.2f;
-            fir(b, r * (float) Math.sin(a), y, r * (float) Math.cos(a), h, 0.36f + rnd.nextFloat() * 0.08f);
-        }
-        // Soft snow mounds outside the track.
-        for (int i = 0; i < 9; i++) {
-            float a = (float) (rnd.nextDouble() * Math.PI * 2);
-            float r = 25.2f + rnd.nextFloat() * 4.2f;
-            float sx = 1.6f + rnd.nextFloat() * 1.8f;
-            b.sphere(r * (float) Math.sin(a), groundH(r, a) - 0.2f, r * (float) Math.cos(a),
-                    sx, 0.6f + rnd.nextFloat() * 0.45f, sx * 0.8f, 8, 5, 0.95f, 0.97f, 1.0f);
-        }
-        return b;
     }
 
     private static void fir(MeshBuilder b, float x, float y, float z, float h, float widthK) {
