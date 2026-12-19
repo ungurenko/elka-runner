@@ -30,7 +30,14 @@ final class WorldBuilder {
 
     /** Absolute surface height at cross position x and path position s. */
     static float terrainH(float x, float s) {
-        return -SLOPE * s + hills(x, s) + sideRise(x) + edgeBerm(x);
+        return -SLOPE * s + hills(x, s) + dunes(x, s) + sideRise(x) + edgeBerm(x);
+    }
+
+    // Wind-sculpted snow waves across the piste: give the surface visible lit and shaded faces.
+    private static float dunes(float x, float s) {
+        double ph = 2.0 * Math.PI * s / SECTION_LEN;
+        return 0.24f * (float) Math.sin(x * 0.38 + 2.0 * ph + 1.1)
+                + 0.11f * (float) Math.sin(x * 0.77 - 3.0 * ph + 0.4);
     }
 
     // Periodic in s with period SECTION_LEN, bounded by 0.55 m; gentle tilt along x.
@@ -65,20 +72,21 @@ final class WorldBuilder {
         double ph = 2.0 * Math.PI * s / SECTION_LEN;
         float ax = Math.abs(x);
         float r, g, b;
+        float dune = dunes(x, s) / 0.35f;
         if (ax <= HALF_WIDTH) {
-            // Packed piste: cooler snow with faint longitudinal board tracks.
-            float groove = 0.030f * (float) Math.sin(x * 1.55f + 0.4f)
-                    + 0.018f * (float) Math.sin(x * 2.65f + 3.0 * ph);
-            float v = 0.985f + 0.015f * (float) Math.sin(x * 0.47f + 2.0 * ph);
-            r = (0.875f + groove * 0.8f) * v;
-            g = (0.93f + groove * 0.5f) * v;
-            b = v;
+            // Packed piste: cooler snow with board tracks, brighter crests and blue troughs.
+            float groove = 0.032f * (float) Math.sin(x * 1.55f + 0.4f)
+                    + 0.020f * (float) Math.sin(x * 2.65f + 3.0 * ph);
+            float v = 0.965f + 0.035f * (float) Math.sin(x * 0.47f + 2.0 * ph) + 0.06f * dune;
+            r = (0.86f + groove * 1.2f) * v;
+            g = (0.91f + groove * 0.8f) * v;
+            b = 0.985f * v + groove * 0.15f;
         } else {
             // Natural snow and side slopes.
-            float m = 0.95f + 0.05f * (float) Math.sin(ax * 0.33f - 5.0 * ph);
-            r = 0.93f * m;
-            g = 0.95f * m;
-            b = 1.0f * m;
+            float m = (0.95f + 0.05f * (float) Math.sin(ax * 0.33f - 5.0 * ph)) * (1f + 0.04f * dune);
+            r = 0.91f * m;
+            g = 0.94f * m;
+            b = 0.99f * m;
         }
         float berm = edgeBerm(x);
         if (berm > 0.05f && ax < 18f) {
@@ -101,6 +109,7 @@ final class WorldBuilder {
         float[] col = new float[3];
         float e = 0.25f;
 
+        b.gloss(0.32f);
         for (int i = 0; i < rows; i++) {
             float s = i * ds;
             for (int j = 0; j < cols; j++) {
@@ -126,12 +135,14 @@ final class WorldBuilder {
         }
 
         // Low winter forest on the side slopes (kept clear of section seams).
+        b.gloss(0.06f);
         SideTree[] trees = sideTrees();
         for (int i = 0; i < trees.length; i++) {
             SideTree t = trees[i];
             fir(b, t.x, t.baseY, -t.s, t.h, t.widthK);
         }
         // Snow mounds near the valley sides.
+        b.gloss(0.30f);
         Random rnd = new Random(37);
         for (int i = 0; i < 3; i++) {
             boolean left = (i % 2) == 0;
@@ -212,6 +223,7 @@ final class WorldBuilder {
     static MeshBuilder buildTree() {
         MeshBuilder b = new MeshBuilder();
         // Trunk
+        b.gloss(0.05f);
         b.cylinder(0, 0.05f, 0, 1.35f, 1.0f, 2.6f, 10, 0.40f, 0.25f, 0.16f);
 
         // Five tiers, each with a snowy rim and a snowy tip.
@@ -219,20 +231,22 @@ final class WorldBuilder {
         float[] dark = {0.045f, 0.28f, 0.18f};
         float[] mid = {0.07f, 0.42f, 0.26f};
         float[] tip = {0.88f, 0.94f, 1.0f};
+        b.gloss(0.06f);
         for (int i = 0; i < 5; i++) {
             float baseY = 2.0f + i * 1.85f;
             float radius = 6.1f - i * 1.12f;
             float height = 3.45f;
             float[][] rings = {
-                    {1.0f, 0f, snow[0], snow[1], snow[2]},
-                    {0.90f, 0.13f, dark[0], dark[1], dark[2]},
-                    {0.55f, 0.52f, mid[0], mid[1], mid[2]},
-                    {0.0f, 0.90f, tip[0], tip[1], tip[2]}
+                    {1.0f, 0f, snow[0], snow[1], snow[2], 0.32f},
+                    {0.90f, 0.13f, dark[0], dark[1], dark[2], 0.06f},
+                    {0.55f, 0.52f, mid[0], mid[1], mid[2], 0.06f},
+                    {0.0f, 0.90f, tip[0], tip[1], tip[2], 0.32f}
             };
             b.coneRings(0, baseY, 0, radius, height, 22, rings);
         }
 
         // Golden star on top.
+        b.gloss(0.88f);
         b.star(0, STAR_Y, 0, 1.25f, 0.52f, 0.36f, 1.0f, 0.83f, 0.24f);
 
         // Gift boxes around the base.
@@ -266,8 +280,11 @@ final class WorldBuilder {
         float br = Math.min(1f, body[0] * 1.12f + 0.04f);
         float bg = Math.min(1f, body[1] * 1.12f + 0.04f);
         float bb = Math.min(1f, body[2] * 1.12f + 0.04f);
+        b.gloss(0.25f);
         b.box(m, 0, s * 0.5f, 0, s, s, s, body[0], body[1], body[2]);
+        b.gloss(0.38f);
         b.box(m, 0, s * 1.02f, 0, s * 1.12f, s * 0.2f, s * 1.12f, br, bg, bb);
+        b.gloss(0.62f);
         b.box(m, 0, s * 0.54f, 0, s * 1.13f, s * 1.06f, s * 0.2f, ribbon[0], ribbon[1], ribbon[2]);
         b.box(m, 0, s * 0.54f, 0, s * 0.2f, s * 1.06f, s * 1.13f, ribbon[0], ribbon[1], ribbon[2]);
         b.box(m, s * 0.2f, s * 1.2f, 0, s * 0.34f, s * 0.15f, s * 0.2f, ribbon[0], ribbon[1], ribbon[2]);

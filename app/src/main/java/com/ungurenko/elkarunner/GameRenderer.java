@@ -10,11 +10,24 @@ import java.util.Random;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
-/** OpenGL ES 2.0 renderer: slope terrain, big tree, ramps, obstacles, hero, shadow, glows, snow and lights. */
+/** OpenGL ES 2.0 renderer: sunset sky, lit slope, tree, ramps, obstacles, hero, shadows, glows, snow and lights. */
 final class GameRenderer {
     private static final String TAG = "Elka";
     private static final int MODE_MENU = 0;
     private static final int MODE_PLAYING = 1;
+
+    private static final float FOV_Y = 56f;
+    private static final float FOG_START = 55f;
+    private static final float FOG_END = 245f;
+    private static final float TILT_DEG = (float) Math.toDegrees(Math.atan(WorldBuilder.SLOPE));
+
+    private static final float[] LIGHT_DIR = {-0.72f, 0.18f, -0.67f};
+    private static final float[] SUN_COLOR = {1.65f, 1.45f, 1.08f};
+    private static final float[] RIM_COLOR = {1.55f, 0.82f, 0.42f};
+    private static final float[] SKY_COLOR = {0.20f, 0.28f, 0.64f};
+    private static final float[] GROUND_COLOR = {0.14f, 0.18f, 0.32f};
+    private static final float[] FOG_COLOR = {0.52f, 0.52f, 0.76f};
+    private static final float[] FOG_SUN_COLOR = {0.98f, 0.68f, 0.56f};
 
     private final Context ctx;
     private final GameState state;
@@ -23,10 +36,10 @@ final class GameRenderer {
     private float pointScale = 650f;
 
     // Programs and locations.
-    private int progWorld, progFlat, progTex, progSnow, progLights;
-    private int aWorldPos, aWorldNorm, aWorldCol, uWorldMVP, uWorldModel, uWorldCam, uWorldLight, uWorldFogRange, uWorldFogColor, uWorldTint;
-    private int aFlatPos, aFlatCol, uFlatMVP, uFlatColor;
-    private int aTexPos, aTexUV, uTexMVP, uTexSampler, uTexTint;
+    private int progWorld, progTex, progSnow, progLights;
+    private int aWorldPos, aWorldNorm, aWorldCol, uWorldMVP, uWorldModel, uWorldCam, uWorldLight;
+    private int uWorldSunColor, uWorldRimColor, uWorldSkyColor, uWorldGroundColor, uWorldFogRange, uWorldFogColor, uWorldFogSunColor, uWorldTint, uWorldSnowTex;
+    private int aTexPos, aTexUV, uTexMVP, uTexSampler, uTexTint, uTexGrade;
     private int aSnowPos, uSnowVP, uSnowCam, uSnowTime, uSnowPointScale, uSnowBox, uSnowTex;
     private int aLightsPos, aLightsCol, uLightsMVP, uLightsTime, uLightsPointScale, uLightsTex;
 
@@ -34,7 +47,8 @@ final class GameRenderer {
     private Mesh slopeMesh, treeMesh, rampMesh, runnerMesh, snowmanMesh, giftRedMesh, giftTealMesh, iceMesh, starMesh;
     private TexMesh panoramaMesh, spriteMesh, shadowMesh;
     private PointCloud snowCloud, lightsCloud, sideLightsCloud;
-    private int texMountains, texPoint, texGlow;
+    private ShadowBatch shadowBatch;
+    private int texMountains, texPoint, texGlow, texSnow;
 
     // Matrices (preallocated).
     private final float[] proj = new float[16];
@@ -50,8 +64,6 @@ final class GameRenderer {
 
     // Look.
     private float skyR = 0.20f, skyG = 0.25f, skyB = 0.55f;
-    private final float[] lightDir = {-0.49f, 0.77f, 0.38f};
-    private final float[] fogColor = {0.78f, 0.63f, 0.82f};
 
     GameRenderer(Context ctx, GameState state) {
         this.ctx = ctx;
@@ -73,6 +85,7 @@ final class GameRenderer {
         shadowMesh = makeShadowMesh();
         panoramaMesh = WorldBuilder.buildPanorama();
         spriteMesh = makeSpriteMesh();
+        shadowBatch = new ShadowBatch();
 
         float[][] lights = WorldBuilder.buildLights();
         lightsCloud = new PointCloud(lights[0], lights[1], lights[0].length / 3);
@@ -83,6 +96,7 @@ final class GameRenderer {
         texMountains = Texture.load(ctx, "textures/mountains.png", true, true);
         texPoint = Texture.makePointTexture();
         texGlow = Texture.makeGlowTexture();
+        texSnow = Texture.makeSnowDetailTexture();
         skyR = Texture.skyColor[0];
         skyG = Texture.skyColor[1];
         skyB = Texture.skyColor[2];
@@ -97,8 +111,8 @@ final class GameRenderer {
         height = h;
         GLES20.glViewport(0, 0, w, h);
         float aspect = w / (float) Math.max(1, h);
-        Matrix.perspectiveM(proj, 0, 58f, aspect, 0.4f, 480f);
-        pointScale = h * 0.5f / (float) Math.tan(Math.toRadians(29.0));
+        Matrix.perspectiveM(proj, 0, FOV_Y, aspect, 0.4f, 480f);
+        pointScale = h * 0.5f / (float) Math.tan(Math.toRadians(FOV_Y * 0.5f));
     }
 
     private float[] makeSnowSeeds(int n) {
@@ -163,15 +177,15 @@ final class GameRenderer {
         uWorldModel = u(progWorld, "uModel");
         uWorldCam = u(progWorld, "uCamPos");
         uWorldLight = u(progWorld, "uLightDir");
+        uWorldSunColor = u(progWorld, "uSunColor");
+        uWorldRimColor = u(progWorld, "uRimColor");
+        uWorldSkyColor = u(progWorld, "uSkyColor");
+        uWorldGroundColor = u(progWorld, "uGroundColor");
         uWorldFogRange = u(progWorld, "uFogRange");
         uWorldFogColor = u(progWorld, "uFogColor");
+        uWorldFogSunColor = u(progWorld, "uFogSunColor");
         uWorldTint = u(progWorld, "uTint");
-
-        progFlat = link(Shaders.FLAT_VS, Shaders.FLAT_FS);
-        aFlatPos = a(progFlat, "aPos");
-        aFlatCol = a(progFlat, "aColor");
-        uFlatMVP = u(progFlat, "uMVP");
-        uFlatColor = u(progFlat, "uColor");
+        uWorldSnowTex = u(progWorld, "uSnowTex");
 
         progTex = link(Shaders.TEX_VS, Shaders.TEX_FS);
         aTexPos = a(progTex, "aPos");
@@ -179,6 +193,7 @@ final class GameRenderer {
         uTexMVP = u(progTex, "uMVP");
         uTexSampler = u(progTex, "uTex");
         uTexTint = u(progTex, "uTint");
+        uTexGrade = u(progTex, "uGrade");
 
         progSnow = link(Shaders.SNOW_VS, Shaders.SNOW_FS);
         aSnowPos = a(progSnow, "aPos");
@@ -214,13 +229,13 @@ final class GameRenderer {
             camSmoothX = 0f;
         } else {
             camSmoothX += (state.x * 0.85f - camSmoothX) * Math.min(1f, dt * 4f);
-            float camS = state.distance - 9.5f;
+            float camS = state.distance - 8.6f;
             camX = camSmoothX;
-            camY = WorldBuilder.terrainH(camX, camS) + 5.0f + state.y * 0.35f;
+            camY = WorldBuilder.terrainH(camX, camS) + 4.4f + state.y * 0.30f;
             camZ = -camS;
-            float lookS = state.distance + 11f;
-            lookX = camSmoothX * 0.7f + state.x * 0.3f;
-            lookY = WorldBuilder.terrainH(state.x, state.distance) + 1.5f + state.y * 0.35f;
+            float lookS = state.distance + 12f;
+            lookX = camSmoothX * 0.68f + state.x * 0.32f;
+            lookY = WorldBuilder.terrainH(state.x, state.distance) + 2.05f + state.y * 0.30f;
             lookZ = -lookS;
         }
     }
@@ -234,6 +249,9 @@ final class GameRenderer {
     void draw(float time, float dt, int mode) {
         updateCamera(dt, mode);
         Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f);
+        if (mode != MODE_MENU) {
+            Matrix.rotateM(view, 0, -state.vx * 0.20f, 0f, 0f, 1f);
+        }
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
 
         GLES20.glDepthMask(true);
@@ -242,14 +260,19 @@ final class GameRenderer {
         GLES20.glClearColor(skyR, skyG, skyB, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
+        float camS = -camZ;
+        int kFirst = (int) Math.floor(camS / WorldBuilder.SECTION_LEN);
+        int kLast = (int) Math.floor((camS + FOG_END + 8f) / WorldBuilder.SECTION_LEN);
+        boolean treeVisible = mode == MODE_MENU || WorldBuilder.TREE_S > camS - 12f;
         float treeBaseY = WorldBuilder.terrainH(WorldBuilder.TREE_X, WorldBuilder.TREE_S);
-        float tiltDeg = (float) Math.toDegrees(Math.atan(WorldBuilder.SLOPE));
+        shadowBatch.begin();
 
         // ---- 1. Sky panorama dome ----
         GLES20.glUseProgram(progTex);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texMountains);
         GLES20.glUniform1i(uTexSampler, 0);
+        GLES20.glUniform1f(uTexGrade, 1f);
         GLES20.glUniform4f(uTexTint, 1f, 1f, 1f, 1f);
         Matrix.setIdentityM(model, 0);
         Matrix.translateM(model, 0, camX, camY, camZ);
@@ -258,42 +281,72 @@ final class GameRenderer {
         panoramaMesh.bind(aTexPos, aTexUV);
         panoramaMesh.draw();
 
-        // ---- 2. Lit world: slope sections, tree, ramps, obstacles, stars, runner ----
-        GLES20.glUseProgram(progWorld);
-        GLES20.glUniform3f(uWorldCam, camX, camY, camZ);
-        GLES20.glUniform3f(uWorldLight, lightDir[0], lightDir[1], lightDir[2]);
-        GLES20.glUniform2f(uWorldFogRange, 70f, 190f);
-        GLES20.glUniform3f(uWorldFogColor, fogColor[0], fogColor[1], fogColor[2]);
+        // ---- 2. Sun halo in the sky, aligned with the key light ----
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+        GLES20.glDepthMask(false);
+        GLES20.glUniform1f(uTexGrade, 0f);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
+        setBillboard(camX + LIGHT_DIR[0] * 160f, camY + LIGHT_DIR[1] * 160f, camZ + LIGHT_DIR[2] * 160f, 96f);
+        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+        GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
+        GLES20.glUniform4f(uTexTint, 1.0f, 0.72f, 0.48f, 0.46f);
+        spriteMesh.bind(aTexPos, aTexUV);
+        spriteMesh.draw();
 
-        int kBase = (int) Math.floor(state.distance / WorldBuilder.SECTION_LEN);
-        for (int i = 0; i < WorldBuilder.SECTIONS; i++) {
-            int k = kBase - 1 + i;
+        // ---- 3. Lit world: visible slope sections, tree, ramps, obstacles, stars, runner ----
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glDepthMask(true);
+        GLES20.glUseProgram(progWorld);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texSnow);
+        GLES20.glUniform1i(uWorldSnowTex, 0);
+        GLES20.glUniform3f(uWorldCam, camX, camY, camZ);
+        GLES20.glUniform3f(uWorldLight, LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2]);
+        GLES20.glUniform3f(uWorldSunColor, SUN_COLOR[0], SUN_COLOR[1], SUN_COLOR[2]);
+        GLES20.glUniform3f(uWorldRimColor, RIM_COLOR[0], RIM_COLOR[1], RIM_COLOR[2]);
+        GLES20.glUniform3f(uWorldSkyColor, SKY_COLOR[0], SKY_COLOR[1], SKY_COLOR[2]);
+        GLES20.glUniform3f(uWorldGroundColor, GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2]);
+        GLES20.glUniform2f(uWorldFogRange, FOG_START, FOG_END);
+        GLES20.glUniform3f(uWorldFogColor, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
+        GLES20.glUniform3f(uWorldFogSunColor, FOG_SUN_COLOR[0], FOG_SUN_COLOR[1], FOG_SUN_COLOR[2]);
+
+        for (int k = kFirst; k <= kLast; k++) {
             float shift = WorldBuilder.SECTION_LEN * k;
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
             drawLit(slopeMesh, model, 1f, 1f, 1f, 1f);
         }
 
-        Matrix.setIdentityM(model, 0);
-        Matrix.translateM(model, 0, WorldBuilder.TREE_X, treeBaseY, -WorldBuilder.TREE_S);
-        drawLit(treeMesh, model, 1f, 1f, 1f, 1f);
+        if (treeVisible) {
+            Matrix.setIdentityM(model, 0);
+            Matrix.translateM(model, 0, WorldBuilder.TREE_X, treeBaseY, -WorldBuilder.TREE_S);
+            drawLit(treeMesh, model, 1f, 1f, 1f, 1f);
+            shadowBatch.addEllipse(WorldBuilder.TREE_X, treeBaseY + 0.07f, -WorldBuilder.TREE_S, 9.5f, 9.5f);
+        }
 
         int rampCount = state.ramps.size();
         for (int i = 0; i < rampCount; i++) {
             GameState.Ramp rp = state.ramps.get(i);
+            if (rp.s < camS - 10f || rp.s > camS + FOG_END + 12f) continue;
+            float ry = WorldBuilder.terrainH(rp.x, rp.s);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, rp.x, WorldBuilder.terrainH(rp.x, rp.s), -rp.s);
+            Matrix.translateM(model, 0, rp.x, ry, -rp.s);
             Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f);
-            Matrix.rotateM(model, 0, tiltDeg, 1f, 0f, 0f);
+            Matrix.rotateM(model, 0, TILT_DEG, 1f, 0f, 0f);
             float k = rp.used ? 0.78f : 1f;
             drawLit(rampMesh, model, k, k, k, 1f);
+            shadowBatch.addEllipse(rp.x, ry + 0.06f, -rp.s,
+                    CharacterBuilder.RAMP_W * 0.62f, CharacterBuilder.RAMP_LEN * 0.60f);
         }
 
         int obCount = state.obstacles.size();
         for (int i = 0; i < obCount; i++) {
             GameState.Obstacle ob = state.obstacles.get(i);
+            if (ob.s < camS - 10f || ob.s > camS + FOG_END + 12f) continue;
+            float oy = WorldBuilder.terrainH(ob.x, ob.s);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, ob.x, WorldBuilder.terrainH(ob.x, ob.s), -ob.s);
+            Matrix.translateM(model, 0, ob.x, oy, -ob.s);
             Matrix.rotateM(model, 0, ob.yaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, ob.scale, ob.scale, ob.scale);
             Mesh mesh;
@@ -304,11 +357,13 @@ final class GameRenderer {
                 default: mesh = iceMesh; break;
             }
             drawLit(mesh, model, 1f, 1f, 1f, 1f);
+            shadowBatch.addEllipse(ob.x, oy + 0.06f, -ob.s, 0.95f * ob.scale, 0.85f * ob.scale);
         }
 
         int starCount = state.starsList.size();
         for (int i = 0; i < starCount; i++) {
             GameState.StarItem s = state.starsList.get(i);
+            if (s.s < camS - 8f || s.s > camS + FOG_END + 8f) continue;
             float gy = WorldBuilder.terrainH(s.x, s.s);
             float bob = 0.10f * sinf(time * 3.2f + s.phase);
             Matrix.setIdentityM(model, 0);
@@ -348,16 +403,18 @@ final class GameRenderer {
             drawLit(runnerMesh, model, 1f, 1f, 1f, 1f);
         }
 
-        // ---- 3. Soft blob shadow (textured, normal alpha blend) ----
+        // ---- 4. Soft blob shadows (runner + batched contact shadows for props) ----
         GLES20.glUseProgram(progTex);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glDepthMask(false);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
         GLES20.glUniform1i(uTexSampler, 0);
+        GLES20.glUniform1f(uTexGrade, 0f);
         Matrix.setIdentityM(model, 0);
         Matrix.translateM(model, 0, px, baseY + 0.07f, -ps);
-        Matrix.rotateM(model, 0, -tiltDeg, 1f, 0f, 0f);
+        Matrix.rotateM(model, 0, -TILT_DEG, 1f, 0f, 0f);
         Matrix.scaleM(model, 0, 2.4f, 1f, 4.0f);
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
         GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
@@ -366,31 +423,37 @@ final class GameRenderer {
         shadowMesh.bind(aTexPos, aTexUV);
         shadowMesh.draw();
 
-        // ---- 4. Additive glow sprites ----
-        GLES20.glUseProgram(progTex);
+        if (!shadowBatch.isEmpty()) {
+            GLES20.glUniformMatrix4fv(uTexMVP, 1, false, vp, 0);
+            GLES20.glUniform4f(uTexTint, 0.05f, 0.06f, 0.16f, 0.50f);
+            shadowBatch.draw(aTexPos, aTexUV);
+        }
+
+        // ---- 5. Additive glow sprites ----
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
-        GLES20.glUniform1i(uTexSampler, 0);
-        float glowSize = 6.2f + 0.5f * sinf(time * 2.4f);
-        setBillboard(WorldBuilder.TREE_X, treeBaseY + WorldBuilder.STAR_Y, -WorldBuilder.TREE_S, glowSize);
-        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
-        GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
-        GLES20.glUniform4f(uTexTint, 1.0f, 0.80f, 0.34f, 0.80f);
         spriteMesh.bind(aTexPos, aTexUV);
-        spriteMesh.draw();
-        GLES20.glUniform4f(uTexTint, 1.0f, 0.78f, 0.30f, 0.55f);
-        for (int i = 0; i < starCount; i++) {
-            GameState.StarItem s = state.starsList.get(i);
-            float gy = WorldBuilder.terrainH(s.x, s.s);
-            float bob = 0.10f * sinf(time * 3.2f + s.phase);
-            setBillboard(s.x, gy + s.y + bob, -s.s, 2.0f);
+        if (treeVisible) {
+            float glowSize = 6.2f + 0.5f * sinf(time * 2.4f);
+            setBillboard(WorldBuilder.TREE_X, treeBaseY + WorldBuilder.STAR_Y, -WorldBuilder.TREE_S, glowSize);
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
             GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
-            spriteMesh.bind(aTexPos, aTexUV);
+            GLES20.glUniform4f(uTexTint, 1.0f, 0.80f, 0.34f, 0.85f);
+            spriteMesh.draw();
+        }
+        GLES20.glUniform4f(uTexTint, 1.0f, 0.78f, 0.30f, 0.62f);
+        for (int i = 0; i < starCount; i++) {
+            GameState.StarItem s = state.starsList.get(i);
+            if (s.s < camS - 8f || s.s > camS + FOG_END + 8f) continue;
+            float gy = WorldBuilder.terrainH(s.x, s.s);
+            float bob = 0.10f * sinf(time * 3.2f + s.phase);
+            setBillboard(s.x, gy + s.y + bob, -s.s, 2.3f);
+            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+            GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
             spriteMesh.draw();
         }
 
-        // ---- 5. Snowfall ----
+        // ---- 6. Snowfall ----
         GLES20.glUseProgram(progSnow);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texPoint);
@@ -403,27 +466,28 @@ final class GameRenderer {
         snowCloud.bindPos(aSnowPos);
         snowCloud.draw();
 
-        // ---- 6. Garland lights ----
+        // ---- 7. Garland lights ----
         GLES20.glUseProgram(progLights);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texPoint);
         GLES20.glUniform1i(uLightsTex, 0);
-        Matrix.setIdentityM(model, 0);
-        Matrix.translateM(model, 0, WorldBuilder.TREE_X, treeBaseY, -WorldBuilder.TREE_S);
-        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
-        GLES20.glUniformMatrix4fv(uLightsMVP, 1, false, mvp, 0);
         GLES20.glUniform1f(uLightsTime, time);
         GLES20.glUniform1f(uLightsPointScale, pointScale);
-        lightsCloud.bindPosColor(aLightsPos, aLightsCol);
-        lightsCloud.draw();
-        for (int i = 0; i < WorldBuilder.SECTIONS; i++) {
-            int k = kBase - 1 + i;
+        if (treeVisible) {
+            Matrix.setIdentityM(model, 0);
+            Matrix.translateM(model, 0, WorldBuilder.TREE_X, treeBaseY, -WorldBuilder.TREE_S);
+            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+            GLES20.glUniformMatrix4fv(uLightsMVP, 1, false, mvp, 0);
+            lightsCloud.bindPosColor(aLightsPos, aLightsCol);
+            lightsCloud.draw();
+        }
+        sideLightsCloud.bindPosColor(aLightsPos, aLightsCol);
+        for (int k = kFirst; k <= kLast; k++) {
             float shift = WorldBuilder.SECTION_LEN * k;
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
             GLES20.glUniformMatrix4fv(uLightsMVP, 1, false, mvp, 0);
-            sideLightsCloud.bindPosColor(aLightsPos, aLightsCol);
             sideLightsCloud.draw();
         }
 

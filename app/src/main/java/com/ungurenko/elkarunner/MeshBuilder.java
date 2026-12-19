@@ -2,8 +2,9 @@ package com.ungurenko.elkarunner;
 
 import java.util.Arrays;
 
-/** Builds vertex-coloured triangle meshes (pos, normal, rgba, short indices). */
+/** Builds vertex-coloured triangle meshes (pos, normal, rgba where alpha carries gloss, short indices). */
 final class MeshBuilder {
+    private float gloss = 0.10f;
     private float[] pos = new float[3 * 256];
     private float[] norm = new float[3 * 256];
     private float[] col = new float[4 * 256];
@@ -33,12 +34,14 @@ final class MeshBuilder {
         if (iCount + extra > idx.length) idx = Arrays.copyOf(idx, Math.max(iCount + extra, idx.length * 2));
     }
 
+    void gloss(float g) { gloss = g; }
+
     int vertex(float x, float y, float z, float nx, float ny, float nz, float r, float g, float b, float a) {
         ensureVertex(1);
         int i = vCount++;
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
         norm[i * 3] = nx; norm[i * 3 + 1] = ny; norm[i * 3 + 2] = nz;
-        col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = a;
+        col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = gloss;
         return i;
     }
 
@@ -123,13 +126,15 @@ final class MeshBuilder {
         box(m, 0, 0, 0, wa, wb, len, r, g, b);
     }
 
-    /** rings: {radiusFactor, heightFactor, r, g, b}, bottom to top; radiusFactor 0 = apex. */
+    /** rings: {radiusFactor, heightFactor, r, g, b, [gloss]}, bottom to top; radiusFactor 0 = apex. */
     void coneRings(float cx, float baseY, float cz, float radius, float height, int segs, float[][] rings) {
         int nr = rings.length;
         int[] start = new int[nr];
         boolean[] apex = new boolean[nr];
+        float savedGloss = gloss;
         for (int j = 0; j < nr; j++) {
             float rf = rings[j][0], hf = rings[j][1];
+            gloss = rings[j].length > 5 ? rings[j][5] : savedGloss;
             start[j] = vCount;
             if (rf <= 0.0001f) {
                 apex[j] = true;
@@ -146,6 +151,7 @@ final class MeshBuilder {
                 }
             }
         }
+        gloss = savedGloss;
         for (int j = 0; j < nr - 1; j++) {
             if (apex[j]) continue;
             for (int i = 0; i < segs; i++) {

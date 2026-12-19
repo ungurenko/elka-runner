@@ -22,7 +22,11 @@ public class GameView extends GLSurfaceView {
     private long lastNs = 0L;
     private long perfStartNs = 0L;
     private int perfFrames = 0;
+    private int lastPerfMode = -1;
+    private int upWindows = 0;
+    private long scaleChangedNs = 0L;
     private float requestedScale = 1f;
+    private float maxScale = 1f;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     GameView(Context ctx, GameState state, Sfx sfx) {
@@ -70,6 +74,12 @@ public class GameView extends GLSurfaceView {
         timeSec += dt;
 
         int m = mode;
+        if (m != lastPerfMode) {
+            lastPerfMode = m;
+            perfStartNs = now;
+            perfFrames = 0;
+            upWindows = 0;
+        }
         if (m == MODE_PLAYING) {
             float steer = (rightHeld ? 1f : 0f) - (leftHeld ? 1f : 0f);
             float impulse = 0f;
@@ -89,11 +99,30 @@ public class GameView extends GLSurfaceView {
         long windowNs = now - perfStartNs;
         if (windowNs >= 2000000000L && perfFrames > 10) {
             float fps = perfFrames * 1e9f / windowNs;
-            Log.i("ElkaPerf", "fps=" + Math.round(fps) + " scale=" + requestedScale + " size=" + getWidth() + "x" + getHeight() + " mode=" + mode);
-            if (fps < 44f && requestedScale > 0.71f) {
-                requestedScale = Math.max(0.70f, requestedScale - 0.14f);
-                final float s = requestedScale;
-                mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
+            int rw = Math.round(1280 * requestedScale), rh = Math.round(720 * requestedScale);
+            Log.i("ElkaPerf", "fps=" + Math.round(fps) + " scale=" + requestedScale + " rsize=" + rw + "x" + rh
+                    + " size=" + getWidth() + "x" + getHeight() + " mode=" + mode);
+            // Ignore the first seconds (shader warm-up) and the window right after a resize.
+            if (timeSec > 5f && now - scaleChangedNs > 2500000000L) {
+                if (fps < 44f && requestedScale > 0.71f) {
+                    requestedScale = Math.max(0.70f, requestedScale - 0.14f);
+                    maxScale = Math.min(maxScale, requestedScale);
+                    upWindows = 0;
+                    scaleChangedNs = now;
+                    final float s = requestedScale;
+                    mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
+                } else if (fps > 58.5f && requestedScale < maxScale) {
+                    upWindows++;
+                    if (upWindows >= 3) {
+                        requestedScale = Math.min(maxScale, requestedScale + 0.07f);
+                        upWindows = 0;
+                        scaleChangedNs = now;
+                        final float s = requestedScale;
+                        mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
+                    }
+                } else {
+                    upWindows = 0;
+                }
             }
             perfFrames = 0;
             perfStartNs = now;
