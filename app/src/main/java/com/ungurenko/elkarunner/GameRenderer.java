@@ -36,18 +36,21 @@ final class GameRenderer {
     private float pointScale = 650f;
 
     // Programs and locations.
-    private int progWorld, progTex, progSnow, progLights;
+    private int progWorld, progTex, progSnow, progLights, progPowder;
     private int aWorldPos, aWorldNorm, aWorldCol, uWorldMVP, uWorldModel, uWorldCam, uWorldLight;
-    private int uWorldSunColor, uWorldRimColor, uWorldSkyColor, uWorldGroundColor, uWorldFogRange, uWorldFogColor, uWorldFogSunColor, uWorldTint, uWorldSnowTex;
+    private int uWorldSunColor, uWorldRimColor, uWorldSkyColor, uWorldGroundColor, uWorldFogRange, uWorldFogColor, uWorldFogSunColor, uWorldTint, uWorldSnowTex, uWorldTime;
     private int aTexPos, aTexUV, uTexMVP, uTexSampler, uTexTint, uTexGrade;
     private int aSnowPos, uSnowVP, uSnowCam, uSnowTime, uSnowPointScale, uSnowBox, uSnowTex;
     private int aLightsPos, aLightsCol, uLightsMVP, uLightsTime, uLightsPointScale, uLightsTex;
+    private int aPowderPos, aPowderInfo, uPowderVP, uPowderPointScale, uPowderTex;
 
     // Meshes and textures.
     private Mesh slopeMesh, treeMesh, rampMesh, runnerMesh, snowmanMesh, giftRedMesh, giftTealMesh, iceMesh, starMesh;
     private TexMesh panoramaMesh, spriteMesh, shadowMesh;
     private PointCloud snowCloud, lightsCloud, sideLightsCloud;
     private ShadowBatch shadowBatch;
+    private SnowTrail snowTrail;
+    private SnowDust snowDust;
     private int texMountains, texPoint, texGlow, texSnow;
 
     // Matrices (preallocated).
@@ -86,6 +89,8 @@ final class GameRenderer {
         panoramaMesh = WorldBuilder.buildPanorama();
         spriteMesh = makeSpriteMesh();
         shadowBatch = new ShadowBatch();
+        snowTrail = new SnowTrail();
+        snowDust = new SnowDust();
 
         float[][] lights = WorldBuilder.buildLights();
         lightsCloud = new PointCloud(lights[0], lights[1], lights[0].length / 3);
@@ -186,6 +191,7 @@ final class GameRenderer {
         uWorldFogSunColor = u(progWorld, "uFogSunColor");
         uWorldTint = u(progWorld, "uTint");
         uWorldSnowTex = u(progWorld, "uSnowTex");
+        uWorldTime = u(progWorld, "uTime");
 
         progTex = link(Shaders.TEX_VS, Shaders.TEX_FS);
         aTexPos = a(progTex, "aPos");
@@ -211,6 +217,13 @@ final class GameRenderer {
         uLightsTime = u(progLights, "uTime");
         uLightsPointScale = u(progLights, "uPointScale");
         uLightsTex = u(progLights, "uPointTex");
+
+        progPowder = link(Shaders.POWDER_VS, Shaders.POWDER_FS);
+        aPowderPos = a(progPowder, "aPos");
+        aPowderInfo = a(progPowder, "aInfo");
+        uPowderVP = u(progPowder, "uVP");
+        uPowderPointScale = u(progPowder, "uPointScale");
+        uPowderTex = u(progPowder, "uPointTex");
     }
 
     // ---------------------------------------------------------------- camera
@@ -248,6 +261,10 @@ final class GameRenderer {
 
     void draw(float time, float dt, int mode) {
         updateCamera(dt, mode);
+        if (mode == MODE_PLAYING) {
+            snowTrail.update(state.x, state.distance, state.grounded && state.y <= 0.04f);
+        }
+        snowDust.update(dt, state, mode == MODE_PLAYING);
         Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f);
         if (mode != MODE_MENU) {
             Matrix.rotateM(view, 0, -state.vx * 0.20f, 0f, 0f, 1f);
@@ -310,12 +327,21 @@ final class GameRenderer {
         GLES20.glUniform2f(uWorldFogRange, FOG_START, FOG_END);
         GLES20.glUniform3f(uWorldFogColor, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
         GLES20.glUniform3f(uWorldFogSunColor, FOG_SUN_COLOR[0], FOG_SUN_COLOR[1], FOG_SUN_COLOR[2]);
+        GLES20.glUniform1f(uWorldTime, time);
 
         for (int k = kFirst; k <= kLast; k++) {
             float shift = WorldBuilder.SECTION_LEN * k;
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
             drawLit(slopeMesh, model, 1f, 1f, 1f, 1f);
+        }
+
+        if (mode == MODE_PLAYING) {
+            Matrix.setIdentityM(model, 0);
+            GLES20.glUniformMatrix4fv(uWorldMVP, 1, false, vp, 0);
+            GLES20.glUniformMatrix4fv(uWorldModel, 1, false, model, 0);
+            GLES20.glUniform4f(uWorldTint, 1f, 1f, 1f, 1f);
+            snowTrail.draw(aWorldPos, aWorldNorm, aWorldCol);
         }
 
         if (treeVisible) {
@@ -451,6 +477,19 @@ final class GameRenderer {
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
             GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
             spriteMesh.draw();
+        }
+
+        // ---- 5.5. Snow powder from turns and landings ----
+        if (!snowDust.isEmpty()) {
+            GLES20.glUseProgram(progPowder);
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glDepthMask(false);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
+            GLES20.glUniform1i(uPowderTex, 0);
+            GLES20.glUniformMatrix4fv(uPowderVP, 1, false, vp, 0);
+            GLES20.glUniform1f(uPowderPointScale, pointScale);
+            snowDust.draw(aPowderPos, aPowderInfo);
         }
 
         // ---- 6. Snowfall ----

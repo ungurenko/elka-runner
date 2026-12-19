@@ -86,6 +86,7 @@ final class Shaders {
             "uniform vec3 uSunColor;\n" +
             "uniform vec3 uRimColor;\n" +
             "uniform vec4 uTint;\n" +
+            "uniform float uTime;\n" +
             "uniform sampler2D uSnowTex;\n" +
             LOOK +
             "void main() {\n" +
@@ -95,15 +96,27 @@ final class Shaders {
             "  vec3 base = vBase * uTint.rgb;\n" +
             "  float gloss = clamp(vGloss * uTint.a, 0.0, 1.0);\n" +
             "  float avg = dot(base, vec3(0.3333));\n" +
+            "  float mn = min(base.r, min(base.g, base.b));\n" +
+            "  float mx = max(base.r, max(base.g, base.b));\n" +
             "  float snow = smoothstep(0.55, 0.78, avg)\n" +
-            "          * smoothstep(0.10, 0.24, gloss)\n" +
-            "          * (1.0 - smoothstep(0.52, 0.70, gloss));\n" +
+            "          * smoothstep(0.68, 0.82, mn / max(mx, 0.001))\n" +
+            "          * smoothstep(0.08, 0.16, gloss)\n" +
+            "          * (1.0 - smoothstep(0.50, 0.68, gloss));\n" +
             "  vec4 sd = texture2D(uSnowTex, vWorld.xz * 0.095);\n" +
-            "  base *= 1.0 + snow * ((sd.r - 0.5) * 0.34);\n" +
+            "  vec4 sd2 = texture2D(uSnowTex, vWorld.xz * 0.037 + vec2(0.37, 0.61));\n" +
+            "  vec4 det = mix(sd, sd2, 0.45);\n" +
+            "  base *= 1.0 + snow * ((det.r - 0.5) * 0.16);\n" +
             "  if (snow > 0.01) {\n" +
-            "    N += vec3((sd.g - 0.5) * 2.2, 0.0, (sd.b - 0.5) * 2.2) * snow;\n" +
+            "    N = normalize(N + vec3((det.g - 0.5) * 0.50, 0.0, (det.b - 0.5) * 0.50) * snow);\n" +
             "  }\n" +
-            "  vec3 col = base * vLight;\n" +
+            "  float ndl = max(dot(N, L), 0.0);\n" +
+            "  float wrap = clamp(ndl * 0.72 + 0.28, 0.0, 1.0);\n" +
+            "  wrap = wrap * wrap * (3.0 - 2.0 * wrap);\n" +
+            "  vec3 snowBase = vec3(0.898, 0.910, 0.949);\n" +
+            "  vec3 snowShadow = vec3(0.647, 0.710, 0.859);\n" +
+            "  vec3 snowLit = vec3(1.000, 0.941, 0.867);\n" +
+            "  vec3 snowCol = base * mix(snowShadow, snowLit, wrap) / snowBase;\n" +
+            "  vec3 col = mix(base * vLight, snowCol, snow);\n" +
             "  float gold = smoothstep(0.65, 0.80, base.r) * smoothstep(0.55, 0.70, base.g)\n" +
             "          * (1.0 - smoothstep(0.38, 0.55, base.b));\n" +
             "  col += base * gold * 0.55;\n" +
@@ -114,21 +127,27 @@ final class Shaders {
             "  float s8 = s4 * s4;\n" +
             "  float s16 = s8 * s8;\n" +
             "  float s32 = s16 * s16;\n" +
-            "  float spec = mix(s8, s32, gloss);\n" +
-            "  float specAmt = gloss * gloss * (1.0 + 0.8 * gloss) + snow * 0.10;\n" +
-            "  float ndl = max(dot(N, L), 0.0);\n" +
+            "  float specSharp = mix(s8, s32, gloss);\n" +
+            "  float specSoft = mix(s4, s8, clamp(gloss * 2.5, 0.0, 1.0));\n" +
+            "  float spec = mix(specSharp, specSoft, snow);\n" +
+            "  float specAmt = gloss * gloss * (1.0 + 0.8 * gloss);\n" +
+            "  specAmt = mix(specAmt, 0.042, snow);\n" +
             "  col += uSunColor * spec * specAmt * (0.35 + 0.65 * ndl);\n" +
             "  if (snow > 0.01) {\n" +
-            "    vec3 q = floor(vWorld * 19.0);\n" +
+            "    vec3 p = vWorld * 46.0;\n" +
+            "    vec3 q = floor(p);\n" +
+            "    vec2 f = fract(p).xz - 0.5;\n" +
             "    float h = fract(q.x * 0.1031 + q.y * 0.1733 + q.z * 0.2571);\n" +
             "    h = fract(h * (h + 33.33) * 17.17);\n" +
-            "    float glint = smoothstep(0.990, 1.0, h) * smoothstep(0.10, 0.85, ndh);\n" +
-            "    float nearFade = 1.0 - smoothstep(20.0, 55.0, vDist);\n" +
-            "    col += vec3(1.0, 0.86, 0.62) * glint * nearFade * snow * 1.2;\n" +
+            "    float tw = 0.5 + 0.5 * sin(uTime * 2.6 + h * 6.2831 + q.x * 1.7 + q.z * 2.3);\n" +
+            "    float cell = smoothstep(0.42, 0.08, length(f));\n" +
+            "    float glint = step(0.995, h) * cell * smoothstep(0.45, 1.0, tw);\n" +
+            "    float nearFade = 1.0 - smoothstep(14.0, 34.0, vDist);\n" +
+            "    col += vec3(1.0, 0.94, 0.84) * glint * nearFade * snow * (0.45 + 0.55 * ndh) * 1.25;\n" +
             "  }\n" +
             "  float fres = 1.0 - max(dot(N, V), 0.0);\n" +
             "  float rim = fres * fres * (0.4 + 0.6 * ndl);\n" +
-            "  col += uRimColor * rim * (0.18 + 0.38 * gloss);\n" +
+            "  col += uRimColor * rim * (0.18 + 0.38 * gloss) * (1.0 - 0.65 * snow);\n" +
             "  col = mix(col, vFogColor, vFog);\n" +
             "  gl_FragColor = vec4(elkaLook(col), 1.0);\n" +
             "}\n";
@@ -228,5 +247,27 @@ final class Shaders {
             "void main() {\n" +
             "  float a = texture2D(uPointTex, gl_PointCoord).a;\n" +
             "  gl_FragColor = vec4(vColor.rgb, a);\n" +
+            "}\n";
+
+    static final String POWDER_VS =
+            "uniform mat4 uVP;\n" +
+            "uniform float uPointScale;\n" +
+            "attribute vec3 aPos;\n" +
+            "attribute vec2 aInfo;\n" +
+            "varying float vAlpha;\n" +
+            "void main() {\n" +
+            "  vec4 p = uVP * vec4(aPos, 1.0);\n" +
+            "  gl_Position = p;\n" +
+            "  gl_PointSize = clamp(aInfo.x * uPointScale / max(p.w, 0.8), 1.0, 72.0);\n" +
+            "  vAlpha = aInfo.y;\n" +
+            "}\n";
+
+    static final String POWDER_FS =
+            "precision mediump float;\n" +
+            "uniform sampler2D uPointTex;\n" +
+            "varying float vAlpha;\n" +
+            "void main() {\n" +
+            "  float a = texture2D(uPointTex, gl_PointCoord).a;\n" +
+            "  gl_FragColor = vec4(1.0, 0.97, 0.94, a * vAlpha);\n" +
             "}\n";
 }

@@ -18,34 +18,78 @@ final class WorldBuilder {
     private static final float SIDE_RISE = 12f;
     private static final float BERM_H = 0.58f;
 
-    // Non-uniform columns: 2 m in the play area, coarser towards +/-60.
+    // Non-uniform columns: 2 m in the play area, finer on the loose-snow edges, coarser to +/-60.
     private static final float[] X_COLS = {
             -60f, -48f, -38f, -30f, -24f, -20f, -17f, -16f,
-            -14f, -12f, -10f, -8f, -6f, -4f, -2f, 0f,
-            2f, 4f, 6f, 8f, 10f, 12f, 14f, 16f,
+            -15f, -14f, -13f, -12f, -11f, -10f, -8f, -6f, -4f, -2f, 0f,
+            2f, 4f, 6f, 8f, 10f, 11f, 12f, 13f, 14f, 15f, 16f,
             17f, 20f, 24f, 30f, 38f, 48f, 60f
     };
 
+    // Edge snowdrifts: {x, s, halfWidthX, halfWidthS, height}. Periodic in s with SECTION_LEN.
+    private static final float[][] DRIFTS = makeDrifts();
+
     private WorldBuilder() {}
+
+    private static float smoothstep(float e0, float e1, float x) {
+        float t = (x - e0) / (e1 - e0);
+        if (t < 0f) return 0f;
+        if (t > 1f) return 1f;
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float[][] makeDrifts() {
+        Random rnd = new Random(41);
+        int perSide = 8;
+        float[][] d = new float[perSide * 2][];
+        int k = 0;
+        for (int side = -1; side <= 1; side += 2) {
+            for (int i = 0; i < perSide; i++) {
+                float s = (i + 0.5f) * (SECTION_LEN / perSide) + (rnd.nextFloat() - 0.5f) * 6f;
+                float ax = 13.0f + rnd.nextFloat() * 1.9f;
+                float sx = 1.0f + rnd.nextFloat() * 0.6f;
+                float ss = 1.9f + rnd.nextFloat() * 1.0f;
+                float h = 0.30f + rnd.nextFloat() * 0.28f;
+                d[k++] = new float[]{side * ax, s, sx, ss, h};
+            }
+        }
+        return d;
+    }
 
     /** Absolute surface height at cross position x and path position s. */
     static float terrainH(float x, float s) {
-        return -SLOPE * s + hills(x, s) + dunes(x, s) + sideRise(x) + edgeBerm(x);
+        return -SLOPE * s + hills(x, s) + drifts(x, s) + sideRise(x) + edgeBerm(x);
     }
 
-    // Wind-sculpted snow waves across the piste: give the surface visible lit and shaded faces.
-    private static float dunes(float x, float s) {
-        double ph = 2.0 * Math.PI * s / SECTION_LEN;
-        return 0.24f * (float) Math.sin(x * 0.38 + 2.0 * ph + 1.1)
-                + 0.11f * (float) Math.sin(x * 0.77 - 3.0 * ph + 0.4);
+    // Small loose-snow drifts along the piste edges; the groomed centre stays perfectly flat.
+    private static float drifts(float x, float s) {
+        float sum = 0f;
+        float half = SECTION_LEN * 0.5f;
+        for (int i = 0; i < DRIFTS.length; i++) {
+            float[] d = DRIFTS[i];
+            float dx = (x - d[0]) / d[2];
+            if (dx * dx >= 1f) continue;
+            float ds = s - d[1];
+            if (ds > half) ds -= SECTION_LEN;
+            else if (ds < -half) ds += SECTION_LEN;
+            ds /= d[3];
+            float r2 = dx * dx + ds * ds;
+            if (r2 < 1f) {
+                float f = 1f - r2;
+                sum += d[4] * f * f;
+            }
+        }
+        return sum;
     }
 
-    // Periodic in s with period SECTION_LEN, bounded by 0.55 m; gentle tilt along x.
+    // Periodic in s with period SECTION_LEN, bounded by 0.55 m; faded out on the groomed piste.
     private static float hills(float x, float s) {
+        float k = smoothstep(11.5f, 26.0f, Math.abs(x));
+        if (k <= 0f) return 0f;
         double ph = 2.0 * Math.PI * s / SECTION_LEN;
         double tilt = 0.18 * Math.sin(x * 0.16) + 0.07 * Math.sin(x * 0.33);
-        return 0.34f * (float) Math.sin(3.0 * ph + tilt)
-                + 0.21f * (float) Math.sin(5.0 * ph - 0.8 * tilt);
+        return k * (0.34f * (float) Math.sin(3.0 * ph + tilt)
+                + 0.21f * (float) Math.sin(5.0 * ph - 0.8 * tilt));
     }
 
     // Side walls of the valley: rise up to 12 m at |x| = 45 and stay flat beyond.
@@ -72,18 +116,16 @@ final class WorldBuilder {
         double ph = 2.0 * Math.PI * s / SECTION_LEN;
         float ax = Math.abs(x);
         float r, g, b;
-        float dune = dunes(x, s) / 0.35f;
         if (ax <= HALF_WIDTH) {
-            // Packed piste: cooler snow with board tracks, brighter crests and blue troughs.
-            float groove = 0.032f * (float) Math.sin(x * 1.55f + 0.4f)
-                    + 0.020f * (float) Math.sin(x * 2.65f + 3.0 * ph);
-            float v = 0.965f + 0.035f * (float) Math.sin(x * 0.47f + 2.0 * ph) + 0.06f * dune;
-            r = (0.86f + groove * 1.2f) * v;
-            g = (0.91f + groove * 0.8f) * v;
-            b = 0.985f * v + groove * 0.15f;
+            // Groomed velvet piste: base #E5E8F2; loose snow is a touch whiter at the edges.
+            float edge = smoothstep(10.5f, 14.4f, ax);
+            float v = 0.985f + 0.015f * (float) Math.sin(x * 0.21f + 2.0 * ph);
+            r = (0.898f + 0.030f * edge) * v;
+            g = (0.910f + 0.026f * edge) * v;
+            b = (0.949f + 0.036f * edge) * v;
         } else {
             // Natural snow and side slopes.
-            float m = (0.95f + 0.05f * (float) Math.sin(ax * 0.33f - 5.0 * ph)) * (1f + 0.04f * dune);
+            float m = 0.95f + 0.05f * (float) Math.sin(ax * 0.33f - 5.0 * ph);
             r = 0.91f * m;
             g = 0.94f * m;
             b = 0.99f * m;
@@ -103,13 +145,14 @@ final class WorldBuilder {
     /** One repeating slope section, s in [0, SECTION_LEN], forward = -Z. */
     static MeshBuilder buildSlope() {
         MeshBuilder b = new MeshBuilder();
-        int rows = 41;
+        int rows = 81;
         float ds = SECTION_LEN / (rows - 1);
         int cols = X_COLS.length;
         float[] col = new float[3];
         float e = 0.25f;
 
-        b.gloss(0.32f);
+        // Matte velvet snow: roughness ~0.82.
+        b.gloss(0.18f);
         for (int i = 0; i < rows; i++) {
             float s = i * ds;
             for (int j = 0; j < cols; j++) {
@@ -142,7 +185,7 @@ final class WorldBuilder {
             fir(b, t.x, t.baseY, -t.s, t.h, t.widthK);
         }
         // Snow mounds near the valley sides.
-        b.gloss(0.30f);
+        b.gloss(0.18f);
         Random rnd = new Random(37);
         for (int i = 0; i < 3; i++) {
             boolean left = (i % 2) == 0;
@@ -237,10 +280,10 @@ final class WorldBuilder {
             float radius = 6.1f - i * 1.12f;
             float height = 3.45f;
             float[][] rings = {
-                    {1.0f, 0f, snow[0], snow[1], snow[2], 0.32f},
+                    {1.0f, 0f, snow[0], snow[1], snow[2], 0.18f},
                     {0.90f, 0.13f, dark[0], dark[1], dark[2], 0.06f},
                     {0.55f, 0.52f, mid[0], mid[1], mid[2], 0.06f},
-                    {0.0f, 0.90f, tip[0], tip[1], tip[2], 0.32f}
+                    {0.0f, 0.90f, tip[0], tip[1], tip[2], 0.18f}
             };
             b.coneRings(0, baseY, 0, radius, height, 22, rings);
         }

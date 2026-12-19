@@ -102,7 +102,7 @@ final class CharacterBuilder {
         // beanie: red cap, white band, white pom
         b.gloss(0.08f);
         b.sphere(0.13f, 2.24f, 0, 0.29f, 0.19f, 0.29f, 10, 6, red[0], red[1], red[2]);
-        b.gloss(0.30f);
+        b.gloss(0.18f);
         b.sphere(0.13f, 2.14f, 0, 0.30f, 0.075f, 0.30f, 10, 4, white[0], white[1], white[2]);
         b.sphere(0.13f, 2.46f, 0, 0.10f, 0.10f, 0.10f, 8, 5, white[0], white[1], white[2]);
         return b;
@@ -139,7 +139,7 @@ final class CharacterBuilder {
         b.gloss(0.35f);
         for (int i = 0; i < bandCol.length; i++) {
             float[] c = bandCol[i];
-            b.gloss(i == 0 || i == bandCol.length - 1 ? 0.42f : 0.35f);
+            b.gloss(i == 0 || i == bandCol.length - 1 ? 0.42f : 0.18f);
             rampQuad(b, 0, ny, nz,
                     xs[i], 0, -hl, xs[i], RAMP_H, hl, xs[i + 1], RAMP_H, hl, xs[i + 1], 0, -hl,
                     c[0], c[1], c[2]);
@@ -173,7 +173,7 @@ final class CharacterBuilder {
         rampQuad(b, 0, 0, 1,
                 -hw, 0, hl, hw, 0, hl, hw, RAMP_H - drop, hl, -hw, RAMP_H - drop, hl,
                 iceDeep[0], iceDeep[1], iceDeep[2]);
-        b.gloss(0.35f);
+        b.gloss(0.18f);
         rampQuad(b, 0, 0, 1,
                 -hw, RAMP_H - drop, hl, hw, RAMP_H - drop, hl, hw, RAMP_H, hl, -hw, RAMP_H, hl,
                 snowWhite[0], snowWhite[1], snowWhite[2]);
@@ -237,7 +237,7 @@ final class CharacterBuilder {
         float[] orange = {1.0f, 0.52f, 0.14f};
         float[] twig = {0.34f, 0.22f, 0.14f};
         // body
-        b.gloss(0.32f);
+        b.gloss(0.18f);
         b.sphere(0, 0.60f, 0, 0.64f, 0.60f, 0.64f, 12, 8, snow[0], snow[1], snow[2]);
         b.sphere(0, 1.34f, 0, 0.46f, 0.44f, 0.46f, 12, 8, snow[0], snow[1], snow[2]);
         b.sphere(0, 1.90f, 0, 0.34f, 0.33f, 0.34f, 12, 8, snow[0], snow[1], snow[2]);
@@ -297,7 +297,7 @@ final class CharacterBuilder {
         b.octahedron(0.44f, 0.62f, 0.05f, 0.30f, 0.72f, 0.30f, cb, ct);
         b.octahedron(-0.42f, 0.55f, -0.06f, 0.28f, 0.66f, 0.28f, cb, ct);
         // small snow base
-        b.gloss(0.30f);
+        b.gloss(0.18f);
         b.sphere(0, 0.12f, 0, 0.85f, 0.22f, 0.7f, 10, 4, 0.93f, 0.96f, 1.0f);
         return b;
     }
