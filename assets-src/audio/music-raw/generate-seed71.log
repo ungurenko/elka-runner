@@ -1,0 +1,115 @@
+21:36:56.919 | INFO    | cli | ACE Music V1 Flash: mlx audio backend, automatic, 60 s language model
+21:36:56.920 | INFO    | cli | caption: Instrumental only, no vocals. Festive winter holiday synthwave instrumental, 118 BPM. Bright bell-like synth arpeggios, warm pulsing bass, punchy drums, shimmering pads, sleigh bell accents, uplifting playful arcade energy, steady driving groove for an endless snowboarding runner. Clean wide mix, no vocals.
+21:36:56.920 | INFO    | cli | session 7a448a6af24a4c0c85f149193667084c | /private/var/folders/qy/xc70015d11x59dpgc85nvw1c0000gn/T/gigatool/ace-elka-run/7a448a6af24a4c0c85f149193667084c
+21:36:56.920 | INFO    | pipeline | starting the lm worker (loading its models)
+21:36:56.923 | INFO    | pipeline | starting the audio worker (DiT and decoder load together)
+21:36:56.926 | INFO    | pipeline | song 7a448a6a starts: seed 71 | Instrumental only, no vocals. Festive winter holiday synthwave instrumental, 118
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+21:36:58.177 | INFO    | audio/mlx | MLX audio worker on the GPU, sharing unified memory with the language model
+21:36:58.942 | INFO    | worker | lm: loading Language model from /Users/alexandrungurenko/AI/ace-music/weights/lm
+21:37:01.371 | INFO    | worker | lm: Language model loaded in 2.43 s
+21:37:01.372 | INFO    | worker | lm: loading DSpark drafter from /Users/alexandrungurenko/AI/ace-music/weights/drafter
+21:37:02.220 | INFO    | worker | lm: DSpark drafter loaded in 0.85 s
+21:37:02.261 | SUCCESS | worker | lm worker ready: {'backend': 'mlx', 'weight_precision': '4-bit', 'max_batch': 4}
+21:37:02.261 | INFO    | worker | audio: loading DiT from /Users/alexandrungurenko/AI/ace-music/weights/dit
+21:37:02.261 | INFO    | worker | audio: DiT loaded in 0.94 s
+21:37:02.261 | INFO    | worker | audio: loading Audio decoder from /Users/alexandrungurenko/AI/ace-music/weights/decoder
+21:37:02.261 | INFO    | worker | audio: Audio decoder loaded in 0.85 s
+21:37:02.261 | SUCCESS | worker | audio worker ready: {'backend': 'mlx', 'device': 'gpu'}
+21:37:02.262 | INFO    | pipeline | plan: sampling starts
+21:37:03.040 | INFO    | pipeline | plan: 23 tokens in 0.8 s (29.6 tok/s)
+21:37:03.718 | INFO    | pipeline | plan: 45 tokens in 1.5 s (30.9 tok/s)
+21:37:04.289 | INFO    | pipeline | plan: 64 tokens in 2.0 s (31.6 tok/s)
+21:37:04.894 | INFO    | pipeline | plan: 82 tokens in 2.6 s (31.2 tok/s)
+21:37:05.399 | INFO    | pipeline | plan: 105 tokens in 3.1 s (33.5 tok/s)
+21:37:05.996 | INFO    | pipeline | plan: 116 tokens in 3.7 s (31.1 tok/s)
+21:37:06.534 | INFO    | pipeline | plan: 125 tokens in 4.3 s (29.3 tok/s)
+21:37:07.116 | INFO    | pipeline | plan: 132 tokens in 4.9 s (27.2 tok/s)
+21:37:07.634 | INFO    | pipeline | plan: 146 tokens in 5.4 s (27.2 tok/s)
+21:37:08.199 | INFO    | pipeline | plan: 160 tokens in 5.9 s (27.0 tok/s)
+21:37:08.572 | INFO    | pipeline | plan finished (stop): 180 tokens in 6.3 s (28.5 tok/s)
+21:37:08.572 | INFO    | pipeline | plan: sampling starts
+21:37:09.309 | INFO    | pipeline | plan: 17 tokens in 0.7 s (23.1 tok/s)
+21:37:09.496 | INFO    | pipeline | plan finished (stop): 18 tokens in 0.9 s (19.5 tok/s)
+21:37:09.497 | INFO    | pipeline | plan: 120 bpm, D major, 4, 60.0 s
+21:37:09.497 | INFO    | pipeline | music: sampling starts
+21:37:10.023 | INFO    | pipeline | music: 3 tokens in 0.5 s (5.7 tok/s)
+21:37:10.596 | INFO    | pipeline | music: 30 tokens in 1.1 s (27.3 tok/s)
+21:37:11.127 | INFO    | pipeline | music: 49 tokens in 1.6 s (30.1 tok/s)
+21:37:11.663 | INFO    | pipeline | music: 81 tokens in 2.2 s (37.4 tok/s)
+21:37:12.174 | INFO    | pipeline | music: 112 tokens in 2.7 s (41.9 tok/s)
+21:37:12.718 | INFO    | pipeline | music: 134 tokens in 3.2 s (41.6 tok/s)
+21:37:13.298 | INFO    | pipeline | music: 159 tokens in 3.8 s (41.8 tok/s)
+21:37:13.871 | INFO    | pipeline | music: 191 tokens in 4.4 s (43.7 tok/s)
+21:37:14.397 | INFO    | pipeline | music: 219 tokens in 4.9 s (44.7 tok/s)
+21:37:14.902 | INFO    | pipeline | music: 233 tokens in 5.4 s (43.1 tok/s)
+21:37:15.408 | INFO    | pipeline | music: 260 tokens in 5.9 s (44.0 tok/s)
+21:37:15.933 | INFO    | pipeline | music: 286 tokens in 6.4 s (44.4 tok/s)
+21:37:16.475 | INFO    | pipeline | music: 310 tokens in 7.0 s (44.4 tok/s)
+21:37:16.997 | INFO    | pipeline | music: 332 tokens in 7.5 s (44.3 tok/s)
+21:37:17.517 | INFO    | pipeline | music: 362 tokens in 8.0 s (45.1 tok/s)
+21:37:18.037 | INFO    | pipeline | music: 383 tokens in 8.5 s (44.8 tok/s)
+21:37:18.557 | INFO    | pipeline | music: 405 tokens in 9.1 s (44.7 tok/s)
+21:37:19.087 | INFO    | pipeline | music: 434 tokens in 9.6 s (45.3 tok/s)
+21:37:19.593 | INFO    | pipeline | music: 453 tokens in 10.1 s (44.9 tok/s)
+21:37:20.135 | INFO    | pipeline | music: 485 tokens in 10.6 s (45.6 tok/s)
+21:37:20.663 | INFO    | pipeline | music: 509 tokens in 11.2 s (45.6 tok/s)
+21:37:21.183 | INFO    | pipeline | music: 531 tokens in 11.7 s (45.4 tok/s)
+21:37:21.733 | INFO    | pipeline | music: 554 tokens in 12.2 s (45.3 tok/s)
+21:37:22.286 | INFO    | pipeline | music: 573 tokens in 12.8 s (44.8 tok/s)
+21:37:22.835 | INFO    | pipeline | music: 600 tokens in 13.3 s (45.0 tok/s)
+21:37:23.355 | INFO    | pipeline | music: 621 tokens in 13.9 s (44.8 tok/s)
+21:37:23.871 | INFO    | pipeline | music: 654 tokens in 14.4 s (45.5 tok/s)
+21:37:24.421 | INFO    | pipeline | music: 677 tokens in 14.9 s (45.4 tok/s)
+21:37:24.964 | INFO    | pipeline | music: 706 tokens in 15.5 s (45.6 tok/s)
+21:37:25.514 | INFO    | pipeline | music: 737 tokens in 16.0 s (46.0 tok/s)
+21:37:25.956 | INFO    | pipeline | DiT condition encoded in 0.80 s (waited 0.00 s)
+21:38:10.767 | INFO    | pipeline | DiT window 0-768: 768 frames, 16 steps in 44.81 s (midpoint)
+21:38:16.002 | INFO    | pipeline | decoder window 0-768: 1259520 samples in 5.23 s
+21:38:16.009 | INFO    | pipeline | music: 771 tokens in 16.5 s (46.6 tok/s)
+21:38:16.010 | INFO    | pipeline | music: 791 tokens in 17.1 s (46.4 tok/s)
+21:38:16.010 | INFO    | pipeline | music: 808 tokens in 17.6 s (45.9 tok/s)
+21:38:16.010 | INFO    | pipeline | music: 826 tokens in 18.1 s (45.6 tok/s)
+21:38:16.010 | INFO    | pipeline | music: 848 tokens in 18.7 s (45.5 tok/s)
+21:38:16.010 | INFO    | pipeline | music: 873 tokens in 19.2 s (45.5 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 895 tokens in 19.8 s (45.2 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 910 tokens in 20.4 s (44.7 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 927 tokens in 21.0 s (44.2 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 944 tokens in 21.5 s (43.8 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 963 tokens in 22.0 s (43.7 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 984 tokens in 22.6 s (43.6 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 1000 tokens in 23.2 s (43.1 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 1013 tokens in 23.8 s (42.6 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 1038 tokens in 24.3 s (42.7 tok/s)
+21:38:16.011 | INFO    | pipeline | music: 1064 tokens in 24.9 s (42.7 tok/s)
+21:38:16.012 | INFO    | pipeline | music: 1082 tokens in 25.4 s (42.6 tok/s)
+21:38:16.012 | INFO    | pipeline | music: 1107 tokens in 26.0 s (42.7 tok/s)
+21:38:16.012 | INFO    | pipeline | music: 1135 tokens in 26.5 s (42.8 tok/s)
+21:38:16.012 | INFO    | pipeline | music: 1167 tokens in 27.1 s (43.1 tok/s)
+21:38:16.012 | INFO    | pipeline | music: 1182 tokens in 27.7 s (42.7 tok/s)
+21:38:16.013 | INFO    | pipeline | music: 1200 tokens in 28.2 s (42.6 tok/s)
+21:38:16.013 | INFO    | pipeline | music: 1220 tokens in 28.7 s (42.5 tok/s)
+21:38:16.013 | INFO    | pipeline | music: 1239 tokens in 29.3 s (42.3 tok/s)
+21:38:16.013 | INFO    | pipeline | music: 1255 tokens in 29.9 s (42.0 tok/s)
+21:38:16.013 | INFO    | pipeline | music: 1277 tokens in 30.5 s (41.9 tok/s)
+21:38:28.427 | INFO    | pipeline | DiT window 512-1280: 768 frames, 16 steps in 12.41 s (midpoint)
+21:38:32.292 | INFO    | pipeline | decoder window 512-1280: 1474560 samples in 3.87 s
+21:38:32.303 | INFO    | pipeline | music: 1291 tokens in 31.0 s (41.7 tok/s)
+21:38:32.303 | INFO    | pipeline | music: 1308 tokens in 31.6 s (41.5 tok/s)
+21:38:32.303 | INFO    | pipeline | music: 1323 tokens in 32.1 s (41.2 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1343 tokens in 32.6 s (41.2 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1363 tokens in 33.1 s (41.1 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1381 tokens in 33.7 s (41.0 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1408 tokens in 34.2 s (41.2 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1432 tokens in 34.7 s (41.2 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1449 tokens in 35.3 s (41.1 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1469 tokens in 35.8 s (41.0 tok/s)
+21:38:32.304 | INFO    | pipeline | music: 1486 tokens in 36.3 s (40.9 tok/s)
+21:38:32.304 | INFO    | pipeline | music finished (stop): 1499 tokens in 36.8 s (40.7 tok/s)
+21:38:41.549 | INFO    | pipeline | DiT window 1024-1498: 474 frames, 16 steps in 9.24 s (midpoint)
+21:38:43.880 | INFO    | pipeline | decoder window 1024-1498: 910080 samples in 2.33 s
+21:38:43.884 | INFO    | pipeline | language model complete (1498 music tokens)
+21:38:43.886 | INFO    | pipeline | song 7a448a6a complete: 2876160 samples (59.9 s of audio)
+21:38:44.937 | SUCCESS | cli | saved /private/var/folders/qy/xc70015d11x59dpgc85nvw1c0000gn/T/gigatool/ace-elka-run/7a448a6af24a4c0c85f149193667084c/music.wav | 1498 music tokens, 2876160 samples (59.9 s)
+{"session": "/private/var/folders/qy/xc70015d11x59dpgc85nvw1c0000gn/T/gigatool/ace-elka-run/7a448a6af24a4c0c85f149193667084c", "music_tokens": 1498, "samples": 2876160, "wav_gain": 0.6227122022294611}
+EXIT=0

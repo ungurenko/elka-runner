@@ -1,0 +1,12 @@
+# Gradle / Android
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Heavy raw audio masters (the scripts in assets-src/audio regenerate them)
+assets-src/audio/music-loop.wav
+assets-src/audio/music-raw/*.wav

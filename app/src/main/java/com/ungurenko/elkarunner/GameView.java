@@ -1,0 +1,95 @@
+package com.ungurenko.elkarunner;
+
+import android.content.Context;
+import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/** GLSurfaceView with the game loop, input queue and adaptive resolution. */
+public class GameView extends GLSurfaceView {
+    static final int MODE_MENU = 0, MODE_PLAYING = 1, MODE_PAUSED = 2, MODE_GAMEOVER = 3;
+
+    private final GameState state;
+    private final GameRenderer renderer;
+    private volatile int mode = MODE_MENU;
+    private volatile int pendingLeft, pendingRight, pendingJump;
+    private float timeSec = 0f;
+    private long lastNs = 0L;
+    private long perfStartNs = 0L;
+    private int perfFrames = 0;
+    private float requestedScale = 1f;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    GameView(Context ctx, GameState state, Sfx sfx) {
+        super(ctx);
+        this.state = state;
+        setEGLContextClientVersion(2);
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
+        setPreserveEGLContextOnPause(true);
+        renderer = new GameRenderer(ctx.getApplicationContext(), state);
+        setRenderer(new Renderer() {
+            @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) { renderer.onSurfaceCreated(gl, config); }
+            @Override public void onSurfaceChanged(GL10 gl, int w, int h) { renderer.onSurfaceChanged(gl, w, h); }
+            @Override public void onDrawFrame(GL10 gl) { GameView.this.onDrawFrame(gl); }
+        });
+        setRenderMode(RENDERMODE_CONTINUOUSLY);
+        getHolder().setFixedSize(1280, 720);
+        setFocusable(false);
+        setFocusableInTouchMode(false);
+    }
+
+    void setMode(int m) { mode = m; }
+    int getMode() { return mode; }
+
+    void queueLeft() { pendingLeft++; }
+    void queueRight() { pendingRight++; }
+    void queueJump() { pendingJump++; }
+
+    void onDrawFrame(GL10 unused) {
+        long now = System.nanoTime();
+        if (lastNs == 0L) { lastNs = now; perfStartNs = now; }
+        float dt = (now - lastNs) / 1e9f;
+        lastNs = now;
+        if (dt > 0.05f) dt = 0.05f;
+        if (dt < 0f) dt = 0f;
+        timeSec += dt;
+
+        int m = mode;
+        if (m == MODE_PLAYING) {
+            int mv = 0;
+            if (pendingLeft > 0 && pendingRight > 0) {
+                pendingLeft = 0; pendingRight = 0;
+            } else if (pendingLeft > 0) {
+                mv = -1; pendingLeft = 0; pendingRight = 0;
+            } else if (pendingRight > 0) {
+                mv = 1; pendingRight = 0; pendingLeft = 0;
+            }
+            boolean jump = pendingJump > 0;
+            pendingJump = 0;
+            state.update(dt, mv, jump);
+            if (state.gameOver && mode == MODE_PLAYING) mode = MODE_GAMEOVER;
+        } else {
+            pendingLeft = pendingRight = pendingJump = 0;
+        }
+
+        renderer.draw(timeSec, dt, mode);
+
+        perfFrames++;
+        long windowNs = now - perfStartNs;
+        if (windowNs >= 2000000000L && perfFrames > 10) {
+            float fps = perfFrames * 1e9f / windowNs;
+            Log.i("ElkaPerf", "fps=" + Math.round(fps) + " scale=" + requestedScale + " size=" + getWidth() + "x" + getHeight() + " mode=" + mode);
+            if (fps < 44f && requestedScale > 0.71f) {
+                requestedScale = Math.max(0.70f, requestedScale - 0.14f);
+                final float s = requestedScale;
+                mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
+            }
+            perfFrames = 0;
+            perfStartNs = now;
+        }
+    }
+}
