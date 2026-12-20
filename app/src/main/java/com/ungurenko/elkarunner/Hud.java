@@ -32,6 +32,9 @@ final class Hud {
     private final View[] hearts = new View[3];
     private View flashView;
     private boolean hintShown;
+    private static final String REMOTE_HINT = "←  →   Поворот        OK   Прыжок и сальто        Назад   Пауза";
+    private static final String PAD_HINT = "Левый стик или ←  →   Поворот        ×   Прыжок и сальто        Options   Пауза";
+    private final TextView[] controls = new TextView[4];
 
     private FrameLayout menuOverlay, howOverlay, pauseOverlay, overOverlay;
     private TextView menuBest, overScore, overBest, overStars;
@@ -80,10 +83,10 @@ final class Hud {
         howCard.addView(makeText("Как играть", 32, WHITE, "sans-serif-black", 0f, Gravity.CENTER));
         howCard.addView(makeText("Собирай звёзды и объезжай препятствия.\nУ тебя три жизни.", 17,
                 MUTED, "sans-serif", 0f, Gravity.CENTER), buttonLp(dp(12)));
-        control(howCard, "←   →", "Удерживай для поворота");
-        control(howCard, "OK", "Прыжок");
-        control(howCard, "OK в полёте", "Сальто  ·  +50 за оборот");
-        control(howCard, "Назад", "Пауза");
+        controls[0] = control(howCard, "←   →", "Удерживай для поворота");
+        controls[1] = control(howCard, "OK", "Прыжок");
+        controls[2] = control(howCard, "OK в полёте", "Сальто  ·  +50 за оборот");
+        controls[3] = control(howCard, "Назад", "Пауза");
         btnHowBack = makeButton("Понятно", 22);
         howCard.addView(btnHowBack, buttonLp(dp(22)));
         howOverlay = wrapOverlay(howCard);
@@ -143,15 +146,24 @@ final class Hud {
         return title;
     }
 
-    private void control(LinearLayout card, String key, String action) {
+    private TextView control(LinearLayout card, String key, String action) {
         LinearLayout row = new LinearLayout(ctx);
         TextView keycap = makeText(key, 16, GOLD, "sans-serif-medium", 0f, Gravity.CENTER);
         keycap.setBackground(pill(0x221BAEEC, 0x446EC3F9, dp(1)));
-        row.addView(keycap, new LinearLayout.LayoutParams(dp(132), dp(38)));
+        row.addView(keycap, new LinearLayout.LayoutParams(dp(168), dp(38)));
         TextView text = makeText(action, 18, WHITE, "sans-serif-medium", 0f, Gravity.START | Gravity.CENTER_VERTICAL);
         text.setPadding(dp(20), 0, 0, 0);
         row.addView(text, new LinearLayout.LayoutParams(0, dp(38), 1f));
         card.addView(row, buttonLp(dp(12)));
+        return keycap;
+    }
+
+    void showController(boolean gamepad) {
+        controls[0].setText(gamepad ? "Левый стик / ← →" : "←   →");
+        controls[1].setText(gamepad ? "×" : "OK");
+        controls[2].setText(gamepad ? "× в полёте" : "OK в полёте");
+        controls[3].setText(gamepad ? "Options / ○" : "Назад");
+        hintView.setText(gamepad ? PAD_HINT : REMOTE_HINT);
     }
 
     private int dp(float v) { return Math.round(v * density); }
@@ -312,7 +324,7 @@ final class Hud {
     }
 
     private void buildHint() {
-        hintView = makeText("←  →   Поворот        OK   Прыжок и сальто        Назад   Пауза", 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
+        hintView = makeText(REMOTE_HINT, 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xB30D1740);
         bg.setCornerRadius(dp(22));

@@ -5,6 +5,9 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.hardware.input.InputManager;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
@@ -63,6 +66,7 @@ public class MainActivity extends Activity implements GameState.Listener {
         root.addView(gameView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(hud.root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        getSystemService(InputManager.class).registerInputDeviceListener(devices, handler);
 
         hud.btnPlay.setOnClickListener(v -> { sfx.ui(); startGame(); });
         hud.btnHow.setOnClickListener(v -> { sfx.ui(); mode = M_HOW; hud.showHowTo(); });
@@ -154,6 +158,100 @@ public class MainActivity extends Activity implements GameState.Listener {
 
     // ------------------------------------------------------------ input
 
+    private final PadInput pad = new PadInput();
+    private int activePad = Integer.MIN_VALUE;
+
+    private void usePad(int id) {
+        if (id == activePad) return;
+        gameView.releaseAll();
+        pad.reset();
+        activePad = id;
+        hud.showController(true);
+    }
+
+    private void releasePad() {
+        activePad = Integer.MIN_VALUE;
+        pad.reset();
+        gameView.releaseAll();
+        hud.showController(false);
+    }
+
+    private final InputManager.InputDeviceListener devices = new InputManager.InputDeviceListener() {
+        @Override public void onInputDeviceAdded(int id) {}
+        @Override public void onInputDeviceChanged(int id) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || !PadInput.supports(device.getSources())) onInputDeviceRemoved(id);
+        }
+        @Override public void onInputDeviceRemoved(int id) {
+            if (id != activePad) return;
+            releasePad();
+            pauseGame();
+        }
+    };
+
+    private void moveFocus(int direction) {
+        View current = getCurrentFocus();
+        if (current == null || direction == 0) return;
+        View next = current.focusSearch(direction > 0 ? View.FOCUS_DOWN : View.FOCUS_UP);
+        if (next != null && next != current) next.requestFocus();
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (!PadInput.supports(event.getSource())) return super.dispatchGenericMotionEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            if (event.getDeviceId() == activePad) gameView.releaseAll();
+            pad.reset();
+            return true;
+        }
+        if (event.getActionMasked() != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(event);
+        float x = PadInput.steering(event.getAxisValue(MotionEvent.AXIS_X),
+                event.getAxisValue(MotionEvent.AXIS_HAT_X), PadInput.deadZone(event));
+        float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        float y = Math.abs(hatY) > .5f ? hatY : event.getAxisValue(MotionEvent.AXIS_Y);
+        if (event.getDeviceId() != activePad && x == 0 && Math.abs(y) < .62f) return true;
+        usePad(event.getDeviceId());
+        int step = pad.navigate(y);
+        if (mode == M_PLAY) gameView.setSteering(x);
+        else moveFocus(step);
+        return true;
+    }
+
+    private boolean controllerKey(KeyEvent event) {
+        int key = event.getKeyCode();
+        boolean confirm = key == KeyEvent.KEYCODE_BUTTON_A;
+        boolean back = key == KeyEvent.KEYCODE_BUTTON_B;
+        boolean options = key == KeyEvent.KEYCODE_BUTTON_START;
+        boolean direction = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (!confirm && !back && !options && !direction) return false;
+        if (direction && !PadInput.supports(event.getSource())) {
+            InputDevice device = event.getDevice();
+            if (device == null || !PadInput.supports(device.getSources())) return false;
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            usePad(event.getDeviceId());
+            if (confirm) {
+                if (mode == M_PLAY) gameView.queueJump();
+                else {
+                    View target = getCurrentFocus();
+                    if (target != null && target.isShown()) target.performClick();
+                }
+            } else if (options) {
+                if (mode == M_PLAY) pauseGame();
+                else if (mode == M_PAUSE) resumeGame();
+            } else if (back) {
+                onBackPressed();
+            } else if (mode != M_PLAY) {
+                if (key == KeyEvent.KEYCODE_DPAD_UP) moveFocus(-1);
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN) moveFocus(1);
+            } else if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.leftDown();
+            else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.rightDown();
+        } else if (event.getAction() == KeyEvent.ACTION_UP && event.getDeviceId() == activePad) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.leftUp();
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.rightUp();
+        }
+        return true;
+    }
+
     private static boolean isGameKey(int code) {
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -164,7 +262,6 @@ public class MainActivity extends Activity implements GameState.Listener {
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
             case KeyEvent.KEYCODE_SPACE:
-            case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_ESCAPE:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
@@ -178,7 +275,12 @@ public class MainActivity extends Activity implements GameState.Listener {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (controllerKey(event)) return true;
         int code = event.getKeyCode();
+        if (activePad != Integer.MIN_VALUE && isGameKey(code)
+                && event.getAction() == KeyEvent.ACTION_DOWN && event.getDeviceId() != activePad) {
+            releasePad();
+        }
         int action = event.getAction();
         if (mode == M_PLAY) {
             if (isGameKey(code)) {
@@ -197,7 +299,6 @@ public class MainActivity extends Activity implements GameState.Listener {
                         case KeyEvent.KEYCODE_ENTER:
                         case KeyEvent.KEYCODE_NUMPAD_ENTER:
                         case KeyEvent.KEYCODE_SPACE:
-                        case KeyEvent.KEYCODE_BUTTON_A:
                             if (!repeat) gameView.queueJump();
                             break;
                     }
@@ -255,6 +356,11 @@ public class MainActivity extends Activity implements GameState.Listener {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) applyImmersive();
+        else if (gameView != null) {
+            gameView.releaseAll();
+            pad.reset();
+            if (activePad != Integer.MIN_VALUE) pauseGame();
+        }
     }
 
     // ------------------------------------------------------------ lifecycle
@@ -278,6 +384,7 @@ public class MainActivity extends Activity implements GameState.Listener {
 
     @Override
     protected void onDestroy() {
+        getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         if (sfx != null) sfx.release();

@@ -136,7 +136,11 @@ final class GameState {
         invuln = Math.max(0f, invuln - dt);
 
         // Lateral steering: held steer plus short tap impulse.
-        if (steer != 0f) {
+        if (steer != 0f && Math.abs(steer) < 1f) {
+            // A sustained partial tilt selects a speed, so small turns stay precise.
+            float delta = 9.5f * steer - vx;
+            vx += Math.max(-26f*dt, Math.min(26f*dt, delta));
+        } else if (steer != 0f) {
             vx += steer * 26f * dt;
         } else {
             vx -= vx * Math.min(1f, dt * 5f);

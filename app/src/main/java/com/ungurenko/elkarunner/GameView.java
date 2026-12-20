@@ -16,6 +16,7 @@ public class GameView extends GLSurfaceView {
     private final GameState state;
     private final GameRenderer renderer;
     private volatile int mode = MODE_MENU;
+    private volatile float steering;
     private volatile boolean leftHeld, rightHeld;
     private volatile int tapLeft, tapRight, pendingJump;
     private float timeSec = 0f;
@@ -52,6 +53,7 @@ public class GameView extends GLSurfaceView {
     void setMode(int m) { if (m != MODE_PLAYING) releaseAll(); mode = m; }
     int getMode() { return mode; }
 
+    void setSteering(float x) { steering = x; }
     void leftDown() { leftHeld = true; tapLeft++; }
     void leftUp() { leftHeld = false; }
     void rightDown() { rightHeld = true; tapRight++; }
@@ -59,6 +61,7 @@ public class GameView extends GLSurfaceView {
     void queueJump() { pendingJump++; }
 
     void releaseAll() {
+        steering = 0;
         leftHeld = false;
         rightHeld = false;
         tapLeft = 0;
@@ -84,6 +87,7 @@ public class GameView extends GLSurfaceView {
         }
         if (m == MODE_PLAYING) {
             float steer = (rightHeld ? 1f : 0f) - (leftHeld ? 1f : 0f);
+            if (!leftHeld && !rightHeld) steer = steering;
             float impulse = 0f;
             if (tapLeft > 0) { impulse = -1f; tapLeft = 0; }
             else if (tapRight > 0) { impulse = 1f; tapRight = 0; }
