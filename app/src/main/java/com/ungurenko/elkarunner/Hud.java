@@ -39,6 +39,9 @@ final class Hud {
     private FrameLayout menuOverlay, howOverlay, pauseOverlay, overOverlay;
     private TextView menuBest, overScore, overBest, overStars;
 
+    final TextView btnUpdates, updateTitle, updateBody, updateAction, updateClose;
+    final android.widget.ProgressBar progress;
+    private final FrameLayout updateOverlay;
     final TextView btnPlay, btnHow, btnHowBack, btnResume, btnRestart, btnPauseMenu, btnRetry, btnOverMenu;
 
     Hud(Context ctx) {
@@ -66,7 +69,8 @@ final class Hud {
         menuCard.addView(menuBest);
         btnPlay = makeButton("Играть", 24);
         btnHow = makeButton("Как играть", 20);
-        for (TextView button : new TextView[]{btnPlay, btnHow}) {
+        btnUpdates = makeButton("Обновления", 18);
+        for (TextView button : new TextView[]{btnPlay, btnHow, btnUpdates}) {
             LinearLayout.LayoutParams lp = buttonLp(button == btnPlay ? 0 : dp(11));
             lp.width = dp(284);
             menuCard.addView(button, lp);
@@ -126,6 +130,23 @@ final class Hud {
         overCard.addView(btnOverMenu, buttonLp(dp(12)));
         overOverlay = wrapOverlay(overCard);
 
+        LinearLayout card = makeCard(540);
+        updateTitle = makeText("", 28, GOLD, "sans-serif-black", 0, Gravity.CENTER);
+        updateBody = makeText("", 17, WHITE, "sans-serif", 0, Gravity.CENTER);
+        updateBody.setMaxLines(6);
+        updateBody.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        updateBody.setLineSpacing(dp(3), 1);
+        progress = new android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setProgressTintList(ColorStateList.valueOf(GOLD));
+        updateAction = makeButton("", 20);
+        updateClose = makeButton("", 18);
+        card.addView(updateTitle);
+        card.addView(updateBody, buttonLp(dp(16)));
+        card.addView(progress, buttonLp(dp(14)));
+        card.addView(updateAction, buttonLp(dp(20)));
+        card.addView(updateClose, buttonLp(dp(12)));
+        updateOverlay = wrapOverlay(card);
+        root.addView(updateOverlay, fullLp());
         root.addView(menuOverlay, fullLp());
         root.addView(howOverlay, fullLp());
         root.addView(pauseOverlay, fullLp());
@@ -351,10 +372,23 @@ final class Hud {
     }
 
     void hideAllOverlays() {
+        updateOverlay.setVisibility(View.GONE);
         menuOverlay.setVisibility(View.GONE);
         howOverlay.setVisibility(View.GONE);
         pauseOverlay.setVisibility(View.GONE);
         overOverlay.setVisibility(View.GONE);
+    }
+
+    void updateCard(String title, String body, String action, String close) {
+        hideAllOverlays();
+        updateTitle.setText(title);
+        updateBody.setText(body);
+        updateAction.setVisibility(action == null ? View.GONE : View.VISIBLE);
+        updateAction.setText(action);
+        updateClose.setText(close);
+        progress.setVisibility(View.GONE);
+        updateOverlay.setVisibility(View.VISIBLE);
+        focus(action == null ? updateClose : updateAction);
     }
 
     void showMenu(int best) {

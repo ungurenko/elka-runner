@@ -15,7 +15,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 public class MainActivity extends Activity implements GameState.Listener {
-    private static final int M_MENU = 0, M_PLAY = 1, M_PAUSE = 2, M_OVER = 3, M_HOW = 4;
+    private static final int M_MENU = 0, M_PLAY = 1, M_PAUSE = 2, M_OVER = 3, M_HOW = 4, M_UPDATE = 5;
 
     private GameView gameView;
     private GameState state;
@@ -68,6 +68,8 @@ public class MainActivity extends Activity implements GameState.Listener {
         setContentView(root);
         getSystemService(InputManager.class).registerInputDeviceListener(devices, handler);
 
+        updates = new Updates(this, hud);
+        hud.btnUpdates.setOnClickListener(v -> updates.check(true));
         hud.btnPlay.setOnClickListener(v -> { sfx.ui(); startGame(); });
         hud.btnHow.setOnClickListener(v -> { sfx.ui(); mode = M_HOW; hud.showHowTo(); });
         hud.btnHowBack.setOnClickListener(v -> { sfx.ui(); mode = M_MENU; hud.showMenu(best); });
@@ -79,6 +81,20 @@ public class MainActivity extends Activity implements GameState.Listener {
 
         mode = M_MENU;
         hud.showMenu(best);
+    }
+
+    private Updates updates;
+    boolean inMenu() { return mode == M_MENU; }
+    void enterUpdates() { mode = M_UPDATE; }
+    void leaveUpdates() { mode = M_MENU; hud.showMenu(best); }
+
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (inMenu() && "open.update".equals(intent.getAction())) {
+            intent.setAction(null);
+            updates.check(true);
+        }
     }
 
     private void startGame() {
@@ -339,6 +355,9 @@ public class MainActivity extends Activity implements GameState.Listener {
             case M_PAUSE:
                 resumeGame();
                 break;
+            case M_UPDATE:
+                updates.close();
+                break;
             case M_HOW:
                 mode = M_MENU;
                 hud.showMenu(best);
@@ -370,6 +389,7 @@ public class MainActivity extends Activity implements GameState.Listener {
         super.onPause();
         if (mode == M_PLAY) pauseGame();
         handler.removeCallbacks(ticker);
+        updates.pause();
         gameView.onPause();
         sfx.pauseMusic();
     }
@@ -379,12 +399,14 @@ public class MainActivity extends Activity implements GameState.Listener {
         super.onResume();
         applyImmersive();
         gameView.onResume();
+        updates.resume();
         sfx.startMusic();
     }
 
     @Override
     protected void onDestroy() {
         getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
+        updates.destroy();
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         if (sfx != null) sfx.release();

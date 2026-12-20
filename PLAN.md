@@ -50,10 +50,9 @@
 | Back | пауза (по отпусканию) | назад/выход из подсказки |
 | MediaPlayPause | пауза | старт спуска |
 
-## 3. Стек и почему он самый лёгкий
+## 3. Технологии проекта
 
-- **Java 17 + Android SDK (API 26–34), без единой сторонней библиотеки.**
-  Ни AndroidX, ни Kotlin-рантайма, ни игрового движка: только `Activity`, `GLSurfaceView`,
+- **Java 17 + Android SDK (API 26–34).** Игра использует `Activity`, `GLSurfaceView`,
   `SurfaceView`, `MediaPlayer`, `SoundPool`, `SharedPreferences`. APK ~8,3 МБ, старт мгновенный.
 - **OpenGL ES 2.0** — работает на любом TV-чипе (Mali-450/G31, PowerVR и т.п.).
 - **Бесконечный склон из одной секции.** `WorldBuilder.buildSlope()` собирает секцию
