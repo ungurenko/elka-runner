@@ -16,17 +16,21 @@
 
 ---
 
-![Спуск через лес](screenshots/v2.8/forest.png)
+![Поворот под канатной дорогой на закате](screenshots/v2.8/lift.png)
 
-[Видео заезда](screenshots/v2.8/ride.mp4) · [Мост](screenshots/v2.8/bridge.png) · [Ущелье](screenshots/v2.8/gorge.png) · [Канатная дорога](screenshots/v2.8/lift.png)
+[▶ Посмотреть заезд в версии 2.8 · 41 секунда](screenshots/v2.8/ride.mp4)
 
-| Меню | Как играть | Финал спуска |
-|---|---|---|
-| ![Меню](screenshots/menu.png) | ![Как играть](screenshots/howto.png) | ![Финал](screenshots/gameover.png) |
+| Заснеженный лес | Подвесной мост |
+|:---:|:---:|
+| ![Бордист входит в поворот между елями](screenshots/v2.8/forest.png) | ![Спуск по мосту над ущельем](screenshots/v2.8/bridge.png) |
+| **Ущелье** | **Спуск в долину** |
+| ![Поворот между заснеженными скалами](screenshots/v2.8/gorge.png) | ![Вид с вершины спуска на лес и канатную дорогу](screenshots/v2.8/descent.png) |
+| **Трамплин** | **Сальто** |
+| ![Заезд на трамплин](screenshots/ramp.png) | ![Сальто над трассой](screenshots/jump.png) |
 
-| Трамплин | Полёт и трюк |
-|---|---|
-| ![Трамплин](screenshots/ramp.png) | ![Полёт](screenshots/jump.png) |
+| Главное меню | Управление | Итоги заезда |
+|:---:|:---:|:---:|
+| ![Главное меню с новогодней ёлкой](screenshots/menu.png) | ![Как управлять бордистом с пульта](screenshots/howto.png) | ![Очки, звёзды и трюки за спуск](screenshots/gameover.png) |
 
 ---
 
