@@ -63,7 +63,7 @@ final class SnowDust {
         if (!prevGrounded && onGround) {
             float impact = clamp((-prevVy - 1.5f) / 10f, 0f, 1.35f);
             if (impact > 0.04f) {
-                int n = (int) (12 + 30 * impact);
+                int n = (int) (24 + 52 * impact);
                 for (int i = 0; i < n; i++) emitLanding(st, impact);
             }
             turnAcc = 0f;
@@ -72,8 +72,8 @@ final class SnowDust {
         if (onGround) {
             float avx = Math.abs(st.vx);
             float t = clamp((avx - 1.6f) / 6.5f, 0f, 1f);
-            if (t > 0.02f) {
-                turnAcc += dt * (30f + 80f * t) * t;
+            if (st.speed > 0f) {
+                turnAcc += dt * (st.speed * 4f + 104f * t);
                 int guard = 0;
                 while (turnAcc >= 1f && guard++ < 8) {
                     turnAcc -= 1f;
@@ -128,28 +128,36 @@ final class SnowDust {
         age[i] = 0f;
         life[i] = 0.45f + rnd.nextFloat() * 0.55f;
         size0[i] = 0.16f + rnd.nextFloat() * 0.14f;
-        size1[i] = 0.45f + rnd.nextFloat() * 0.35f * (0.6f + impact * 0.5f);
-        alpha0[i] = 0.34f + rnd.nextFloat() * 0.14f;
+        size1[i] = 0.76f + rnd.nextFloat() * 0.57f * (0.6f + impact * 0.5f);
+        alpha0[i] = 0.55f + rnd.nextFloat() * 0.22f;
     }
 
     private void emitTurn(GameState st, float t) {
         if (count >= MAX) return;
         int i = count++;
-        float dir = st.vx >= 0f ? -1f : 1f;
+        float dir = t < 0.1f ? (rnd.nextBoolean() ? 1f : -1f) : (st.vx >= 0f ? -1f : 1f);
         float s = st.distance - 0.55f - rnd.nextFloat() * 0.5f;
         float off = dir * (0.30f + rnd.nextFloat() * 0.30f);
-        float x = st.x + off;
+        float x = st.x + off - 0.32f * (1f - t);
         px[i] = x;
         py[i] = WorldBuilder.terrainH(x, s) + 0.04f + rnd.nextFloat() * 0.10f;
         pz[i] = -s;
         vx[i] = dir * (0.9f + rnd.nextFloat() * 2.6f * (0.4f + t)) + st.vx * 0.12f;
         vy[i] = 0.5f + rnd.nextFloat() * (0.8f + 1.6f * t);
-        vz[i] = 0.4f + rnd.nextFloat() * 1.7f * (0.5f + t);
+        vz[i] = -st.speed * .28f + rnd.nextFloat() * 1.7f * (0.5f + t);
         age[i] = 0f;
         life[i] = 0.36f + rnd.nextFloat() * 0.50f;
         size0[i] = 0.14f + rnd.nextFloat() * 0.12f;
-        size1[i] = 0.40f + rnd.nextFloat() * 0.32f;
-        alpha0[i] = 0.50f + rnd.nextFloat() * 0.22f * (0.5f + t);
+        size1[i] = 0.51f + rnd.nextFloat() * 0.54f;
+        alpha0[i] = 0.34f + 0.22f * t + rnd.nextFloat() * 0.15f;
+        // Sharper grains arc above the plume on hard turns.
+        if (rnd.nextFloat() < .42f) {
+            size0[i] = .055f;
+            size1[i] = .095f;
+            alpha0[i] = .96f;
+            vy[i] *= 1.55f;
+            vx[i] *= 1.38f;
+        }
     }
 
     private void removeSwap(int i) {
@@ -169,7 +177,7 @@ final class SnowDust {
             float u = age[i] / life[i];
             float a = alpha0[i] * (1f - u * u);
             float sz = size0[i] + (size1[i] - size0[i]) * (float) Math.sqrt(u);
-            data[n++] = px[i]; data[n++] = py[i]; data[n++] = pz[i];
+            data[n++] = px[i] + Course.x(-pz[i]); data[n++] = py[i] + Course.lift(-pz[i]); data[n++] = pz[i];
             data[n++] = sz; data[n++] = a;
         }
         if (!allocated) {

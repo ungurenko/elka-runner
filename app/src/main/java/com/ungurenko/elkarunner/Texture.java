@@ -3,7 +3,6 @@ package com.ungurenko.elkarunner;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.util.Log;
@@ -12,14 +11,12 @@ import java.io.InputStream;
 
 final class Texture {
     private static final String TAG = "Elka";
-    static final float[] skyColor = {0.20f, 0.25f, 0.55f};
-
     private static final int GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE;
     private static final int GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF;
 
     private Texture() {}
 
-    static int load(Context ctx, String assetPath, boolean repeatX, boolean panorama) {
+    static int load(Context ctx, String assetPath, boolean repeatX) {
         Bitmap bmp = null;
         try (InputStream is = ctx.getAssets().open(assetPath)) {
             bmp = BitmapFactory.decodeStream(is);
@@ -29,25 +26,6 @@ final class Texture {
         if (bmp == null) {
             bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
             bmp.eraseColor(0xFF2B3A7A);
-        }
-        if (panorama) {
-            // Average a strip near the top of the panorama and use it as the clear colour.
-            try {
-                int w = bmp.getWidth(), h = bmp.getHeight();
-                long r = 0, g = 0, b = 0;
-                int n = 0;
-                for (int y = 0; y < Math.max(2, h / 48); y += Math.max(1, h / 96)) {
-                    for (int x = 0; x < w; x += Math.max(1, w / 32)) {
-                        int c = bmp.getPixel(x, y);
-                        r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++;
-                    }
-                }
-                if (n > 0) {
-                    skyColor[0] = r / (255f * n);
-                    skyColor[1] = g / (255f * n);
-                    skyColor[2] = b / (255f * n);
-                }
-            } catch (Exception ignored) { }
         }
         // Fit within GL max texture size if needed.
         try {
@@ -135,6 +113,32 @@ final class Texture {
     }
 
     /**
+     * Directional cast-shadow tile: U runs from the object base (0) to the shadow tip (1),
+     * V runs across the shadow width. Alpha is a soft rounded shape fading to zero at every edge.
+     */
+    static int makeShadowTexture() {
+        int s = 64;
+        int[] px = new int[s * s];
+        for (int y = 0; y < s; y++) {
+            for (int x = 0; x < s; x++) {
+                float u = (x + 0.5f) / s;
+                float v = (y + 0.5f) / s;
+                float v01 = Math.abs(2f * v - 1f);
+                float across = Math.max(0f, 1f - v01 * v01);
+                float start = clamp01((u - 0.02f) / 0.18f);
+                start = start * start * (3f - 2f * start);
+                float end = (float) Math.pow(Math.max(0f, 1f - u), 1.35);
+                float a = (float) Math.pow(across, 1.25f) * start * end;
+                px[y * s + x] = (Math.round(clamp01(a) * 255f) << 24) | 0xFFFFFF;
+            }
+        }
+        Bitmap bmp = Bitmap.createBitmap(px, s, s, Bitmap.Config.ARGB_8888);
+        int id = upload(bmp, GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_CLAMP_TO_EDGE, false);
+        bmp.recycle();
+        return id;
+    }
+
+    /**
      * Seamless 128 px snow detail tile: R = soft albedo variation, G/B = micro-normal slopes,
      * A = sparse glints. Sampled in world XZ by the world shader.
      */
@@ -166,6 +170,66 @@ final class Texture {
             }
         }
         Bitmap bmp = Bitmap.createBitmap(px, s, s, Bitmap.Config.ARGB_8888);
+        int id = upload(bmp, GLES20.GL_REPEAT, GLES20.GL_REPEAT, true);
+        bmp.recycle();
+        return id;
+    }
+
+    // One 32 x 64 m repeat. R: packed corduroy, G: cut and bank of old
+    // tracks, B: crystals. Generate once and let hardware filter at distance.
+    static int makePisteTexture() {
+        int n = 1024;
+        int[] pixels = new int[n*n];
+        java.util.Random random = new java.util.Random(237);
+        for (int j=0; j<n; j++) {
+            double phase = j * (2*Math.PI/n);
+            float[] cut = new float[n];
+            for (int k=0; k<9; k++) {
+                double curve = Math.sin(phase*(k%3+1) + k*3.7);
+                double center = 64 + k*111 + 123*curve + 28*Math.cos(phase*2+k);
+                float weight = .62f+.36f*(float)Math.sin(phase*3+k*2);
+                for (int d=-10;d<=10;d++) {
+                    int i = ((int)center+d+n)%n;
+                    float dist = Math.abs((float)((int)center+d-center));
+                    cut[i] += weight*(Math.max(0,1-Math.abs(dist-4)*.36f)
+                            - 1.4f*Math.max(0,1-dist*.32f));
+                }
+            }
+            for (int i=0;i<n;i++) {
+                float groove = (float)Math.sin(i*Math.PI/3.2 + .4*Math.sin(phase*2+i/100.0));
+                float line = i%128<4 ? -.90f : groove*.68f;
+                pixels[j*n+i] = 0xff000000 | (int)(128+line*123)<<16
+                        | (int)(255*clamp01(.5f+cut[i]*.39f))<<8 | random.nextInt(256);
+            }
+        }
+        Bitmap bmp = Bitmap.createBitmap(pixels,n,n,Bitmap.Config.ARGB_8888);
+        int id = upload(bmp,GLES20.GL_REPEAT,GLES20.GL_REPEAT,true);
+        bmp.recycle();
+        return id;
+    }
+
+    /**
+     * Tiling mist noise (256x128): R = broad billows, G = finer wisps, B = slow drift field.
+     * Sampled in azimuth/elevation by the valley haze shader.
+     */
+    static int makeMistNoiseTexture() {
+        int w = 256, h = 128;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float u = x / (float) w, v = y / (float) h;
+                float r = 0.55f * valueNoise(u, v, 4, 71) + 0.30f * valueNoise(u, v, 8, 13)
+                        + 0.15f * valueNoise(u, v, 16, 97);
+                float g = 0.50f * valueNoise(u, v, 6, 5) + 0.30f * valueNoise(u, v, 12, 23)
+                        + 0.20f * valueNoise(u, v, 24, 41);
+                float b = valueNoise(u, v, 3, 19);
+                px[y * w + x] = 0xFF000000
+                        | (Math.round(clamp01(r) * 255f) << 16)
+                        | (Math.round(clamp01(g) * 255f) << 8)
+                        | Math.round(clamp01(b) * 255f);
+            }
+        }
+        Bitmap bmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
         int id = upload(bmp, GLES20.GL_REPEAT, GLES20.GL_REPEAT, true);
         bmp.recycle();
         return id;

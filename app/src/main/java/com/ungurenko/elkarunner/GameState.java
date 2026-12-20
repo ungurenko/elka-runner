@@ -67,6 +67,15 @@ final class GameState {
 
     private float airTime = 0f;
     private Ramp currentRamp = null;
+
+    float carve() {
+        float curvature = (Course.turn(distance+6)-Course.turn(distance-6))/12f;
+        return vx + Math.max(-4f,Math.min(4f,curvature*speed*speed*.38f));
+    }
+
+    float groundGrade() {
+        return Course.rise(distance) + (currentRamp == null ? -WorldBuilder.SLOPE : CharacterBuilder.grade(distance - currentRamp.s));
+    }
     private float nextRampS = WorldBuilder.START_S + 30f;
     private float nextWaveS = WorldBuilder.START_S + 50f;
     private float nextStarS = WorldBuilder.START_S + 12f;
@@ -146,6 +155,8 @@ final class GameState {
 
         // Forward motion and speed ramp-up.
         speed = 13f + Math.min(15f, Math.max(0f, distance - WorldBuilder.START_S) * 0.012f);
+        speed *= 1f - .85f * Course.rise(distance);
+        float oldS = distance;
         distance += speed * dt;
         score = currentScore();
 
@@ -162,8 +173,7 @@ final class GameState {
                 }
             }
             if (on != null) {
-                float lift = (distance - (on.s - RAMP_LEN * 0.5f)) / RAMP_LEN * RAMP_H;
-                y = lift;
+                y = CharacterBuilder.lift(distance - on.s);
                 currentRamp = on;
             }
             // Launch as soon as the front edge is passed while still aligned.
@@ -205,7 +215,8 @@ final class GameState {
         if (!grounded) {
             airTime += dt;
             if (trickActive) trickAngle += dt * 13.0f;
-            vy -= 21.5f * dt;
+            // Preserve vertical momentum when the terrain curves underneath the board.
+            vy -= 21.5f * dt + speed * (Course.rise(distance)-Course.rise(oldS));
             y += vy * dt;
             if (y <= 0f && vy <= 0f) {
                 y = 0f;
@@ -292,6 +303,8 @@ final class GameState {
         r.s = nextRampS;
         r.used = false;
         ramps.add(r);
+        // A star line can extend beyond the ramp generation horizon.
+        for (StarItem star : starsList) clearDeck(star, r);
         // Arc of five bonus stars over the landing zone.
         for (int i = 0; i < 5; i++) {
             StarItem st = new StarItem();
@@ -364,6 +377,13 @@ final class GameState {
         obstacles.add(ob);
     }
 
+    private static void clearDeck(StarItem star, Ramp ramp) {
+        float z = star.s - ramp.s;
+        if (Math.abs(star.x-ramp.x) <= RAMP_W*.5f+.65f && Math.abs(z) <= RAMP_LEN*.5f+.55f) {
+            star.y = Math.max(star.y, CharacterBuilder.lift(z)+1.1f);
+        }
+    }
+
     private void spawnStarLine() {
         float sx = -10f + rnd.nextFloat() * 20f;
         int count = 5 + rnd.nextInt(2);
@@ -382,6 +402,7 @@ final class GameState {
             st.x = sx;
             st.s = ss;
             st.y = 1.1f;
+            for (Ramp ramp : ramps) clearDeck(st, ramp);
             st.phase = i * 0.8f;
             st.taken = false;
             starsList.add(st);

@@ -238,14 +238,14 @@ final class MeshBuilder {
         float[] front = {cx, cy, cz + rz};
         float[] back = {cx, cy, cz - rz};
         float[] eq = {(cb[0] + ct[0]) * 0.5f, (cb[1] + ct[1]) * 0.5f, (cb[2] + ct[2]) * 0.5f};
-        octFace(top, east, front, ct, eq, eq);
-        octFace(top, front, west, ct, eq, eq);
-        octFace(top, west, back, ct, eq, eq);
-        octFace(top, back, east, ct, eq, eq);
-        octFace(bot, front, east, cb, eq, eq);
-        octFace(bot, west, front, cb, eq, eq);
-        octFace(bot, back, west, cb, eq, eq);
-        octFace(bot, east, back, cb, eq, eq);
+        octFace(top, front, east, ct, eq, eq);
+        octFace(top, west, front, ct, eq, eq);
+        octFace(top, back, west, ct, eq, eq);
+        octFace(top, east, back, ct, eq, eq);
+        octFace(bot, east, front, cb, eq, eq);
+        octFace(bot, front, west, cb, eq, eq);
+        octFace(bot, west, back, cb, eq, eq);
+        octFace(bot, back, east, cb, eq, eq);
     }
 
     private void octFace(float[] a, float[] b, float[] c, float[] ca, float[] cb, float[] cc) {
@@ -272,8 +272,8 @@ final class MeshBuilder {
             py[k] = cy + (float) Math.sin(a) * rad;
         }
         float cr = Math.min(1f, r * 0.55f + 0.5f), cg = Math.min(1f, g * 0.55f + 0.5f), cbl = Math.min(1f, b * 0.55f + 0.5f);
-        int cf = vertex(cx, cy, cz + hz, 0, 0, 1, cr, cg, cbl, 1f);
-        int cb = vertex(cx, cy, cz - hz, 0, 0, -1, cr, cg, cbl, 1f);
+        int cf = vertex(cx, cy, cz + hz * 2.2f, 0, 0, 1, cr, cg, cbl, 1f);
+        int cb = vertex(cx, cy, cz - hz * 2.2f, 0, 0, -1, cr, cg, cbl, 1f);
         int[] f = new int[10], bk = new int[10];
         for (int k = 0; k < 10; k++) {
             float colR = (k % 2 == 0) ? r : r * 0.86f;
@@ -290,10 +290,10 @@ final class MeshBuilder {
             float nl = (float) Math.sqrt(nx * nx + ny * ny);
             if (nl < 1e-6f) nl = 1f;
             nx /= nl; ny /= nl;
-            int e0 = vertex(px[k], py[k], cz + hz, nx, ny, 0, r * 0.8f, g * 0.8f, b * 0.8f, 1f);
-            int e1 = vertex(px[n], py[n], cz + hz, nx, ny, 0, r * 0.8f, g * 0.8f, b * 0.8f, 1f);
-            int e2 = vertex(px[n], py[n], cz - hz, nx, ny, 0, r * 0.8f, g * 0.8f, b * 0.8f, 1f);
-            int e3 = vertex(px[k], py[k], cz - hz, nx, ny, 0, r * 0.8f, g * 0.8f, b * 0.8f, 1f);
+            int e0 = vertex(px[k], py[k], cz + hz, nx, ny, 0, r * 0.52f, g * 0.23f, b * 0.08f, 1f);
+            int e1 = vertex(px[n], py[n], cz + hz, nx, ny, 0, r * 0.52f, g * 0.23f, b * 0.08f, 1f);
+            int e2 = vertex(px[n], py[n], cz - hz, nx, ny, 0, r * 0.52f, g * 0.23f, b * 0.08f, 1f);
+            int e3 = vertex(px[k], py[k], cz - hz, nx, ny, 0, r * 0.52f, g * 0.23f, b * 0.08f, 1f);
             quad(e0, e1, e2, e3);
         }
     }

@@ -11,12 +11,12 @@ import java.nio.ShortBuffer;
 final class SnowTrail {
     private static final int MAX_POINTS = 240;
     private static final float POINT_STEP = 0.30f;
-    private static final float HALF_W = 0.40f;
-    private static final float GROOVE_W = 0.17f;
-    private static final int COLS = 4;
+    private static final float HALF_W = 0.48f;
+    private static final float GROOVE_W = 0.19f;
+    private static final int COLS = 6;
     private static final int FLOATS_PER_VERT = 10;
     private static final int MAX_VERTS = MAX_POINTS * COLS;
-    private static final int MAX_INDICES = (MAX_POINTS - 1) * 3 * 6;
+    private static final int MAX_INDICES = (MAX_POINTS - 1) * (COLS - 1) * 6;
 
     private final float[] xs = new float[MAX_POINTS];
     private final float[] ss = new float[MAX_POINTS];
@@ -99,10 +99,12 @@ final class SnowTrail {
             float pxn = ds / len;
             float psn = -dx / len;
             float x0 = xs[i], s0 = ss[i];
-            putColumn(x0, s0, pxn, psn, -HALF_W, -0.34f, 0.92f, 0.94f, 0.98f);
-            putColumn(x0, s0, pxn, psn, -GROOVE_W, 0.42f, 0.66f, 0.70f, 0.81f);
-            putColumn(x0, s0, pxn, psn, GROOVE_W, -0.42f, 0.66f, 0.70f, 0.81f);
-            putColumn(x0, s0, pxn, psn, HALF_W, 0.34f, 0.92f, 0.94f, 0.98f);
+            putColumn(x0, s0, pxn, psn, -HALF_W, 0.0f, 0.898f, 0.910f, 0.949f);
+            putColumn(x0, s0, pxn, psn, -.29f, -.21f, .99f, .99f, 1f);
+            putColumn(x0, s0, pxn, psn, -GROOVE_W, .24f, .64f, .75f, .93f);
+            putColumn(x0, s0, pxn, psn, GROOVE_W, -.10f, .72f, .81f, .96f);
+            putColumn(x0, s0, pxn, psn, .29f, .23f, .98f, .99f, 1f);
+            putColumn(x0, s0, pxn, psn, HALF_W, 0.0f, 0.898f, 0.910f, 0.949f);
         }
         for (int i = 1; i < count; i++) {
             if (!link[i]) continue;
@@ -138,10 +140,10 @@ final class SnowTrail {
         float x = x0 + pxn * off;
         float s = s0 + psn * off;
         float y = WorldBuilder.terrainH(x, s) + 0.035f;
-        float nl = (float) Math.sqrt(tilt * tilt + 1f);
+        float nl = (float) Math.sqrt(tilt * tilt + 1f + WorldBuilder.SLOPE * WorldBuilder.SLOPE);
         int k = vCount * FLOATS_PER_VERT;
-        vdata[k++] = x; vdata[k++] = y; vdata[k++] = -s;
-        vdata[k++] = tilt / nl; vdata[k++] = 1f / nl; vdata[k++] = 0f;
+        vdata[k++] = x + Course.x(s); vdata[k++] = y + Course.lift(s); vdata[k++] = -s;
+        vdata[k++] = tilt / nl; vdata[k++] = 1f / nl; vdata[k++] = (Course.grade(s) + tilt*Course.turn(s)) / nl;
         vdata[k++] = r; vdata[k++] = g; vdata[k++] = b; vdata[k++] = 0.18f;
         vCount++;
     }

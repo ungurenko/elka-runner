@@ -4,22 +4,20 @@ import android.opengl.GLES20;
 
 import java.nio.FloatBuffer;
 
-/** One-draw-call batch of soft contact-shadow quads lying on the slope. */
+/**
+ * Per-frame batch of soft shadow quads lying on the snow. Every vertex is projected onto the
+ * real terrain height, so long cast shadows follow the slope, berms and side hills.
+ */
 final class ShadowBatch {
-    private static final int MAX = 64;
-    private static final float SIN_T;
-    private static final float COS_T;
-
-    static {
-        float t = (float) Math.atan(WorldBuilder.SLOPE);
-        SIN_T = (float) Math.sin(t);
-        COS_T = (float) Math.cos(t);
-    }
+    private static final int MAX_QUADS = 1024;
+    private static final int MAX_VERTS = MAX_QUADS * 4;
+    private static final float LIFT = 0.06f;
 
     private final int vboPos, vboUV, ibo;
-    private final FloatBuffer posBuf;
-    private final float[] pos = new float[MAX * 12];
-    private int count;
+    private final FloatBuffer posBuf, uvBuf;
+    private final float[] pos = new float[MAX_VERTS * 3];
+    private final float[] uv = new float[MAX_VERTS * 2];
+    private int quads;
 
     ShadowBatch() {
         int[] ids = new int[3];
@@ -28,24 +26,15 @@ final class ShadowBatch {
         vboUV = ids[1];
         ibo = ids[2];
 
-        posBuf = Mesh.floatBuffer(new float[MAX * 12], MAX * 12);
+        posBuf = Mesh.floatBuffer(new float[MAX_VERTS * 3], MAX_VERTS * 3);
+        uvBuf = Mesh.floatBuffer(new float[MAX_VERTS * 2], MAX_VERTS * 2);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboPos);
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, MAX * 12 * 4, null, GLES20.GL_DYNAMIC_DRAW);
-
-        float[] uv = new float[MAX * 8];
-        for (int i = 0; i < MAX; i++) {
-            int o = i * 8;
-            uv[o] = 0f; uv[o + 1] = 0f;
-            uv[o + 2] = 1f; uv[o + 3] = 0f;
-            uv[o + 4] = 1f; uv[o + 5] = 1f;
-            uv[o + 6] = 0f; uv[o + 7] = 1f;
-        }
-        FloatBuffer uvBuf = Mesh.floatBuffer(uv, uv.length);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, MAX_VERTS * 3 * 4, null, GLES20.GL_DYNAMIC_DRAW);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboUV);
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, uvBuf.capacity() * 4, uvBuf, GLES20.GL_STATIC_DRAW);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, MAX_VERTS * 2 * 4, null, GLES20.GL_DYNAMIC_DRAW);
 
-        short[] idx = new short[MAX * 6];
-        for (int i = 0; i < MAX; i++) {
+        short[] idx = new short[MAX_QUADS * 6];
+        for (int i = 0; i < MAX_QUADS; i++) {
             short b = (short) (i * 4);
             idx[i * 6] = b;
             idx[i * 6 + 1] = (short) (b + 1);
@@ -61,35 +50,84 @@ final class ShadowBatch {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
     }
 
-    void begin() { count = 0; }
+    void begin() { quads = 0; }
 
-    boolean isEmpty() { return count == 0; }
+    boolean isEmpty() { return quads == 0; }
 
-    /** Adds an elliptical shadow centred at (cx, cy, cz), tilted with the slope. */
-    void addEllipse(float cx, float cy, float cz, float halfW, float halfL) {
-        if (count >= MAX) return;
-        int p = count * 12;
-        float lx0 = -halfW, lx1 = halfW;
-        float lz0 = -halfL, lz1 = halfL;
-        pos[p] = cx + lx0; pos[p + 1] = cy + SIN_T * lz0; pos[p + 2] = cz + COS_T * lz0;
-        pos[p + 3] = cx + lx1; pos[p + 4] = cy + SIN_T * lz0; pos[p + 5] = cz + COS_T * lz0;
-        pos[p + 6] = cx + lx1; pos[p + 7] = cy + SIN_T * lz1; pos[p + 8] = cz + COS_T * lz1;
-        pos[p + 9] = cx + lx0; pos[p + 10] = cy + SIN_T * lz1; pos[p + 11] = cz + COS_T * lz1;
-        count++;
+    private static float groundY(float x, float z) {
+        return WorldBuilder.terrainH(x, -z) + LIFT;
+    }
+
+    private void putVertex(int v, float x, float z, float u, float w) {
+        pos[v * 3] = x + Course.x(-z);
+        pos[v * 3 + 1] = groundY(x, z) + Course.lift(-z);
+        pos[v * 3 + 2] = z;
+        uv[v * 2] = u;
+        uv[v * 2 + 1] = w;
+    }
+
+    private void quad(float ax, float az, float au, float av,
+                      float bx, float bz, float bu, float bv,
+                      float cx, float cz, float cu, float cv,
+                      float dx, float dz, float du, float dv) {
+        if (quads >= MAX_QUADS) return;
+        int v = quads * 4;
+        putVertex(v, ax, az, au, av);
+        putVertex(v + 1, bx, bz, bu, bv);
+        putVertex(v + 2, cx, cz, cu, cv);
+        putVertex(v + 3, dx, dz, du, dv);
+        quads++;
+    }
+
+    /** Soft radial contact patch at (x, z) with half extents halfW / halfL along world X / Z. */
+    void addContact(float x, float z, float halfW, float halfL) {
+        quad(x - halfW, z - halfL, 0f, 0f,
+                x + halfW, z - halfL, 1f, 0f,
+                x + halfW, z + halfL, 1f, 1f,
+                x - halfW, z + halfL, 0f, 1f);
+    }
+
+    /**
+     * Long soft cast shadow from (x, z) along the unit direction (dirX, dirZ). Tessellated along
+     * its length so it hugs the terrain; the directional shadow texture fades to zero at all edges.
+     */
+    void addLong(float x, float z, float dirX, float dirZ, float length,
+                 float halfWBase, float halfWTip, int segments) {
+        float px = -dirZ, pz = dirX;
+        for (int i = 0; i < segments; i++) {
+            float u0 = i / (float) segments;
+            float u1 = (i + 1) / (float) segments;
+            float d0 = length * u0, d1 = length * u1;
+            float w0 = halfWBase + (halfWTip - halfWBase) * u0;
+            float w1 = halfWBase + (halfWTip - halfWBase) * u1;
+            float ax = x + dirX * d0 - px * w0, az = z + dirZ * d0 - pz * w0;
+            float bx = x + dirX * d0 + px * w0, bz = z + dirZ * d0 + pz * w0;
+            float cx = x + dirX * d1 + px * w1, cz = z + dirZ * d1 + pz * w1;
+            float dx = x + dirX * d1 - px * w1, dz = z + dirZ * d1 - pz * w1;
+            quad(ax, az, u0, 0f,
+                    bx, bz, u0, 1f,
+                    cx, cz, u1, 1f,
+                    dx, dz, u1, 0f);
+        }
     }
 
     void draw(int aPos, int aUV) {
-        if (count == 0) return;
-        posBuf.put(pos, 0, count * 12);
+        if (quads == 0) return;
+        posBuf.put(pos, 0, quads * 4 * 3);
         posBuf.position(0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboPos);
-        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, count * 12 * 4, posBuf);
+        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, quads * 4 * 3 * 4, posBuf);
+        uvBuf.put(uv, 0, quads * 4 * 2);
+        uvBuf.position(0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboUV);
+        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, quads * 4 * 2 * 4, uvBuf);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboPos);
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 0, 0);
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboUV);
         GLES20.glVertexAttribPointer(aUV, 2, GLES20.GL_FLOAT, false, 0, 0);
         GLES20.glEnableVertexAttribArray(aUV);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo);
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, count * 6, GLES20.GL_UNSIGNED_SHORT, 0);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, quads * 6, GLES20.GL_UNSIGNED_SHORT, 0);
     }
 }

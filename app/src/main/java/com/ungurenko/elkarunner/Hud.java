@@ -3,6 +3,9 @@ package com.ungurenko.elkarunner;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
@@ -28,6 +31,7 @@ final class Hud {
     private TextView scoreValue, starsValue, hintView;
     private final View[] hearts = new View[3];
     private View flashView;
+    private boolean hintShown;
 
     private FrameLayout menuOverlay, howOverlay, pauseOverlay, overOverlay;
     private TextView menuBest, overScore, overBest, overStars;
@@ -48,66 +52,50 @@ final class Hud {
         buildHint();
 
         // ---------- Menu screen ----------
-        LinearLayout menuCard = makeCard(440);
-        menuCard.addView(makeText("СВОБОДНЫЙ СПУСК  ·  ЁЛКА  ·  ГОРЫ", 12, 0xFF9FD3FF, "sans-serif-medium", 0.18f, Gravity.CENTER));
-        TextView title = makeText("ЁЛКА-РАННЕР", 44, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER);
-        title.setShadowLayer(14f, 0f, 4f, 0xCC000000);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(4);
-        menuCard.addView(title, tlp);
-        menuBest = makeText("Рекорд: 0", 17, 0xFFFFE9A8, "sans-serif-medium", 0.04f, Gravity.CENTER);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x33FFD43B);
-        pill.setCornerRadius(dp(20));
-        menuBest.setBackground(pill);
-        menuBest.setPadding(dp(20), dp(6), dp(20), dp(6));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(10);
-        blp.bottomMargin = dp(14);
-        menuCard.addView(menuBest, blp);
-        btnPlay = makeButton("Играть", true, 25);
-        menuCard.addView(btnPlay, buttonLp(0));
-        btnHow = makeButton("Как играть", false, 20);
-        menuCard.addView(btnHow, buttonLp(dp(12)));
-        TextView foot = makeText("Пульт: влево / вправо — выбор, OK — подтвердить", 12, MUTED, "sans-serif", 0.02f, Gravity.CENTER);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.topMargin = dp(16);
-        menuCard.addView(foot, flp);
+        LinearLayout menuCard = makeCard(350);
+        menuCard.setBackground(null);
+        menuCard.setPadding(0, 0, 0, 0);
+        menuCard.setGravity(Gravity.START);
+        menuCard.addView(wordmark("ЁЛКА", 90, WHITE));
+        menuCard.addView(wordmark("РАННЕР", 74, GOLD), buttonLp(-dp(21)));
+        menuBest = makeText("", 18, WHITE, "sans-serif-medium", 0.035f, Gravity.START);
+        menuBest.setPadding(dp(6), dp(6), 0, dp(30));
+        menuCard.addView(menuBest);
+        btnPlay = makeButton("Играть", 24);
+        btnHow = makeButton("Как играть", 20);
+        for (TextView button : new TextView[]{btnPlay, btnHow}) {
+            LinearLayout.LayoutParams lp = buttonLp(button == btnPlay ? 0 : dp(11));
+            lp.width = dp(284);
+            menuCard.addView(button, lp);
+        }
         FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) menuCard.getLayoutParams();
         mlp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-        mlp.width = dp(410);
-        mlp.leftMargin = dp(56);
-        menuCard.setLayoutParams(mlp);
+        mlp.leftMargin = dp(70);
         menuOverlay = wrapOverlay(menuCard);
+        menuOverlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFA0B1639, 0xD7192551, 0x171A2147, 0x001A2147, 0x001A2147}));
 
         // ---------- How to play ----------
-        LinearLayout howCard = makeCard(500);
-        howCard.addView(makeText("Как играть", 30, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER));
-        TextView body = makeText(
-                "Ты свободно спускаешься с горы на сноуборде.\n\n" +
-                "Влево / вправо — манёвр (держи кнопку, чтобы поворачивать)\n" +
-                "OK — прыжок, а в воздухе — сальто-трюк (+50 очков за оборот)\n" +
-                "Трамплины подбрасывают высоко — приземляйся после трюка\n" +
-                "Back — пауза\n\n" +
-                "Объезжай снеговиков, подарки и льдины, собирай золотые звёзды. " +
-                "У тебя три жизни, а скорость растёт с каждым метром!",
-                16, WHITE, "sans-serif", 0f, Gravity.START);
-        body.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = dp(12);
-        howCard.addView(body, hlp);
-        btnHowBack = makeButton("Понятно", true, 22);
-        howCard.addView(btnHowBack, buttonLp(dp(16)));
+        LinearLayout howCard = makeCard(550);
+        howCard.addView(makeText("Как играть", 32, WHITE, "sans-serif-black", 0f, Gravity.CENTER));
+        howCard.addView(makeText("Собирай звёзды и объезжай препятствия.\nУ тебя три жизни.", 17,
+                MUTED, "sans-serif", 0f, Gravity.CENTER), buttonLp(dp(12)));
+        control(howCard, "←   →", "Удерживай для поворота");
+        control(howCard, "OK", "Прыжок");
+        control(howCard, "OK в полёте", "Сальто  ·  +50 за оборот");
+        control(howCard, "Назад", "Пауза");
+        btnHowBack = makeButton("Понятно", 22);
+        howCard.addView(btnHowBack, buttonLp(dp(22)));
         howOverlay = wrapOverlay(howCard);
 
         // ---------- Pause ----------
         LinearLayout pauseCard = makeCard(380);
         pauseCard.addView(makeText("Пауза", 34, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER));
-        btnResume = makeButton("Продолжить", true, 23);
+        btnResume = makeButton("Продолжить", 23);
         pauseCard.addView(btnResume, buttonLp(dp(18)));
-        btnRestart = makeButton("Заново", false, 20);
+        btnRestart = makeButton("Заново", 20);
         pauseCard.addView(btnRestart, buttonLp(dp(10)));
-        btnPauseMenu = makeButton("В меню", false, 20);
+        btnPauseMenu = makeButton("В меню", 20);
         pauseCard.addView(btnPauseMenu, buttonLp(dp(10)));
         pauseOverlay = wrapOverlay(pauseCard);
 
@@ -129,9 +117,9 @@ final class Hud {
         obl.topMargin = dp(6);
         obl.bottomMargin = dp(10);
         overCard.addView(overBest, obl);
-        btnRetry = makeButton("Ещё раз", true, 24);
+        btnRetry = makeButton("Ещё раз", 24);
         overCard.addView(btnRetry, buttonLp(0));
-        btnOverMenu = makeButton("В меню", false, 20);
+        btnOverMenu = makeButton("В меню", 20);
         overCard.addView(btnOverMenu, buttonLp(dp(12)));
         overOverlay = wrapOverlay(overCard);
 
@@ -146,6 +134,25 @@ final class Hud {
     }
 
     // ------------------------------------------------------------ builders
+
+    private TextView wordmark(String label, int size, int color) {
+        TextView title = makeText(label, size, color, "sans-serif-black", -0.035f, Gravity.START);
+        title.getPaint().setTextSkewX(-0.15f);
+        title.setPadding(dp(3), 0, dp(18), 0);
+        title.setShadowLayer(dp(1), 0, dp(4), 0xCC0C1234);
+        return title;
+    }
+
+    private void control(LinearLayout card, String key, String action) {
+        LinearLayout row = new LinearLayout(ctx);
+        TextView keycap = makeText(key, 16, GOLD, "sans-serif-medium", 0f, Gravity.CENTER);
+        keycap.setBackground(pill(0x221BAEEC, 0x446EC3F9, dp(1)));
+        row.addView(keycap, new LinearLayout.LayoutParams(dp(132), dp(38)));
+        TextView text = makeText(action, 18, WHITE, "sans-serif-medium", 0f, Gravity.START | Gravity.CENTER_VERTICAL);
+        text.setPadding(dp(20), 0, 0, 0);
+        row.addView(text, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        card.addView(row, buttonLp(dp(12)));
+    }
 
     private int dp(float v) { return Math.round(v * density); }
 
@@ -176,8 +183,8 @@ final class Hud {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xEE0D1740);
-        bg.setCornerRadius(dp(28));
+        bg.setColors(new int[]{0xFA23365E, 0xFC0A1536});
+        bg.setCornerRadius(dp(20));
         bg.setStroke(dp(2), 0x55FFFFFF);
         card.setBackground(bg);
         card.setPadding(dp(34), dp(26), dp(34), dp(24));
@@ -192,7 +199,7 @@ final class Hud {
         return overlay;
     }
 
-    private TextView makeButton(String label, boolean primary, float textSp) {
+    private TextView makeButton(String label, float textSp) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
@@ -211,13 +218,8 @@ final class Hud {
                 new int[]{android.R.attr.state_pressed},
                 new int[]{}
         };
-        if (primary) {
-            tv.setTextColor(new ColorStateList(states, new int[]{DARK, DARK, WHITE}));
-            tv.setBackground(buttonBackground(0xFFFFD43B, 0xFFFFFFFF, 0xFFFF8A3D, 0x33FFFFFF));
-        } else {
-            tv.setTextColor(new ColorStateList(states, new int[]{DARK, DARK, 0xFFF2F5FF}));
-            tv.setBackground(buttonBackground(0xFFFFD43B, 0xFFFFFFFF, 0x26FFFFFF, 0x55FFFFFF));
-        }
+        tv.setTextColor(new ColorStateList(states, new int[]{DARK, DARK, WHITE}));
+        tv.setBackground(buttonBackground(GOLD, WHITE, 0xAA1C2A50, 0x77FFFFFF));
         return tv;
     }
 
@@ -231,8 +233,9 @@ final class Hud {
 
     private GradientDrawable pill(int fill, int stroke, int strokeWidth) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(dp(18));
+        if (fill == GOLD) g.setColors(new int[]{0xFFFFE770, 0xFFFFBB28});
+        else g.setColor(fill);
+        g.setCornerRadius(dp(12));
         g.setStroke(Math.max(1, strokeWidth), stroke);
         return g;
     }
@@ -241,13 +244,15 @@ final class Hud {
         hudBar = new LinearLayout(ctx);
         hudBar.setOrientation(LinearLayout.HORIZONTAL);
         hudBar.setGravity(Gravity.CENTER_VERTICAL);
-        hudBar.setPadding(dp(38), dp(20), dp(38), 0);
+        hudBar.setPadding(dp(40), dp(22), dp(40), dp(44));
+        hudBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xA1091638, 0x55101A40, 0x14101A40, 0x00101A40}));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         hudBar.setLayoutParams(lp);
 
         LinearLayout left = new LinearLayout(ctx);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(makeText("ОЧКИ", 12, MUTED, "sans-serif-medium", 0.2f, Gravity.START));
+        left.addView(makeText("ОЧКИ", 13, WHITE, "sans-serif-medium", 0.16f, Gravity.START));
         scoreValue = makeText("0", 32, WHITE, "sans-serif-black", 0.02f, Gravity.START);
         scoreValue.setShadowLayer(8f, 0f, 3f, 0xAA000000);
         left.addView(scoreValue);
@@ -257,13 +262,8 @@ final class Hud {
         center.setOrientation(LinearLayout.HORIZONTAL);
         center.setGravity(Gravity.CENTER);
         for (int i = 0; i < 3; i++) {
-            View heart = new View(ctx);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(0xFFFF4F63);
-            g.setStroke(dp(2), 0xFFFFFFFF);
-            heart.setBackground(g);
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            View heart = new Life(ctx);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(30), dp(28));
             hlp.leftMargin = dp(5);
             hlp.rightMargin = dp(5);
             center.addView(heart, hlp);
@@ -274,7 +274,7 @@ final class Hud {
         LinearLayout right = new LinearLayout(ctx);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.END);
-        TextView starLabel = makeText("ЗВЁЗДЫ", 12, MUTED, "sans-serif-medium", 0.2f, Gravity.END);
+        TextView starLabel = makeText("ЗВЁЗДЫ", 13, WHITE, "sans-serif-medium", 0.16f, Gravity.END);
         right.addView(starLabel);
         starsValue = makeText("0", 32, GOLD, "sans-serif-black", 0.02f, Gravity.END);
         starsValue.setShadowLayer(8f, 0f, 3f, 0xAA000000);
@@ -284,8 +284,35 @@ final class Hud {
         root.addView(hudBar);
     }
 
+    private static final class Life extends View {
+        private final Path path = new Path();
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Life(Context context) {
+            super(context);
+            path.moveTo(15, 25);
+            path.cubicTo(12, 22, 2, 15, 2, 9);
+            path.cubicTo(2, 2, 10, 0, 15, 6);
+            path.cubicTo(20, 0, 28, 2, 28, 9);
+            path.cubicTo(28, 15, 18, 22, 15, 25);
+            path.close();
+            paint.setStrokeWidth(2);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            canvas.scale(getWidth()/30f, getHeight()/28f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFFF385D);
+            canvas.drawPath(path, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(WHITE);
+            canvas.drawPath(path, paint);
+        }
+    }
+
     private void buildHint() {
-        hintView = makeText("Влево / вправо — манёвр     OK — прыжок и трюк     Back — пауза", 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
+        hintView = makeText("←  →   Поворот        OK   Прыжок и сальто        Назад   Пауза", 16, 0xFFF2F5FF, "sans-serif-medium", 0.02f, Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xB30D1740);
         bg.setCornerRadius(dp(22));
@@ -324,7 +351,7 @@ final class Hud {
         hintView.setVisibility(View.GONE);
         hintView.animate().cancel();
         flashView.setAlpha(0f);
-        menuBest.setText("Рекорд: " + fmt(best));
+        menuBest.setText(best > 0 ? "Рекорд   " + fmt(best) : "Свободный спуск");
         menuOverlay.setVisibility(View.VISIBLE);
         focus(btnPlay);
     }
@@ -338,14 +365,20 @@ final class Hud {
     void showPlaying() {
         hideAllOverlays();
         hudBar.setVisibility(View.VISIBLE);
+        if (hintShown) {
+            hintView.setVisibility(View.GONE);
+            return;
+        }
+        hintShown = true;
         hintView.setVisibility(View.VISIBLE);
         hintView.setAlpha(1f);
         hintView.animate().cancel();
         hintView.animate().alpha(0f).setStartDelay(5500).setDuration(700).start();
-        updateHud(0, 0, 3);
+
     }
 
     void showPause() {
+        hintView.setVisibility(View.GONE);
         pauseOverlay.setVisibility(View.VISIBLE);
         focus(btnResume);
     }
@@ -380,7 +413,7 @@ final class Hud {
         String st = Integer.toString(stars);
         if (!st.contentEquals(starsValue.getText())) starsValue.setText(st);
         for (int i = 0; i < 3; i++) {
-            hearts[i].setVisibility(i < lives ? View.VISIBLE : View.INVISIBLE);
+            hearts[i].setAlpha(i < lives ? 1f : 0.22f);
         }
     }
 

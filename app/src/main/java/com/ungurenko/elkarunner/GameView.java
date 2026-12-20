@@ -25,8 +25,8 @@ public class GameView extends GLSurfaceView {
     private int lastPerfMode = -1;
     private int upWindows = 0;
     private long scaleChangedNs = 0L;
-    private float requestedScale = 1f;
-    private float maxScale = 1f;
+    private float requestedScale;
+    private float maxScale;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     GameView(Context ctx, GameState state, Sfx sfx) {
@@ -42,7 +42,9 @@ public class GameView extends GLSurfaceView {
             @Override public void onDrawFrame(GL10 gl) { GameView.this.onDrawFrame(gl); }
         });
         setRenderMode(RENDERMODE_CONTINUOUSLY);
-        getHolder().setFixedSize(1280, 720);
+        // Keep the existing 720p scale steps and lower limit on budget TVs.
+        requestedScale = maxScale = Math.min(1.5f, getResources().getDisplayMetrics().heightPixels / 720f);
+        getHolder().setFixedSize(Math.round(1280 * requestedScale), Math.round(720 * requestedScale));
         setFocusable(false);
         setFocusableInTouchMode(false);
     }
@@ -105,7 +107,8 @@ public class GameView extends GLSurfaceView {
             // Ignore the first seconds (shader warm-up) and the window right after a resize.
             if (timeSec > 5f && now - scaleChangedNs > 2500000000L) {
                 if (fps < 44f && requestedScale > 0.71f) {
-                    requestedScale = Math.max(0.70f, requestedScale - 0.14f);
+                    requestedScale = requestedScale > 1f ? Math.max(1f, requestedScale - 0.25f)
+                            : Math.max(0.70f, requestedScale - 0.14f);
                     maxScale = Math.min(maxScale, requestedScale);
                     upWindows = 0;
                     scaleChangedNs = now;
