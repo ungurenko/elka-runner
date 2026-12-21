@@ -94,7 +94,7 @@ final class Texture {
         return id;
     }
 
-    static int makeGlowTexture() {
+    static int makeRadialTexture(boolean contact) {
         int s = 64;
         int[] px = new int[s * s];
         for (int y = 0; y < s; y++) {
@@ -102,7 +102,8 @@ final class Texture {
                 float dx = (x + 0.5f) / s * 2f - 1f, dy = (y + 0.5f) / s * 2f - 1f;
                 float d = (float) Math.sqrt(dx * dx + dy * dy);
                 float a = Math.max(0f, 1f - d);
-                a = a * a;
+                // Shadows need a broad core under the footprint. Light halos peak at the centre.
+                a = contact ? a * a * (3f - 2f * a) : a * a;
                 px[y * s + x] = (Math.round(a * 255f) << 24) | 0xFFFFFF;
             }
         }

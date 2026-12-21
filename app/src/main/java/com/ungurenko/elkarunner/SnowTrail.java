@@ -9,12 +9,12 @@ import java.nio.ShortBuffer;
 
 /** Dynamic ribbon of pressed snowboard tracks left behind the rider. */
 final class SnowTrail {
-    private static final int MAX_POINTS = 240;
+    private static final int MAX_POINTS = 80;
     private static final float POINT_STEP = 0.30f;
-    private static final float HALF_W = 0.48f;
-    private static final float GROOVE_W = 0.19f;
+    private static final float HALF_W = 0.35f;
+    private static final float GROOVE_W = 0.12f;
     private static final int COLS = 6;
-    private static final int FLOATS_PER_VERT = 10;
+    private static final int FLOATS_PER_VERT = 7;
     private static final int MAX_VERTS = MAX_POINTS * COLS;
     private static final int MAX_INDICES = (MAX_POINTS - 1) * (COLS - 1) * 6;
 
@@ -99,12 +99,14 @@ final class SnowTrail {
             float pxn = ds / len;
             float psn = -dx / len;
             float x0 = xs[i], s0 = ss[i];
-            putColumn(x0, s0, pxn, psn, -HALF_W, 0.0f, 0.898f, 0.910f, 0.949f);
-            putColumn(x0, s0, pxn, psn, -.29f, -.21f, .99f, .99f, 1f);
-            putColumn(x0, s0, pxn, psn, -GROOVE_W, .24f, .64f, .75f, .93f);
-            putColumn(x0, s0, pxn, psn, GROOVE_W, -.10f, .72f, .81f, .96f);
-            putColumn(x0, s0, pxn, psn, .29f, .23f, .98f, .99f, 1f);
-            putColumn(x0, s0, pxn, psn, HALF_W, 0.0f, 0.898f, 0.910f, 0.949f);
+            // A shaded cut and a sunlit lip blend into the existing groomed snow.
+            float width = 1f + .38f * Math.abs(psn);
+            putColumn(x0, s0, pxn, psn, -HALF_W * width, .29f, .35f, .65f, 0f);
+            putColumn(x0, s0, pxn, psn, -.21f * width, .23f, .32f, .63f, .30f);
+            putColumn(x0, s0, pxn, psn, -GROOVE_W * width, .26f, .32f, .59f, .54f);
+            putColumn(x0, s0, pxn, psn, GROOVE_W * width, .56f, .62f, .86f, .19f);
+            putColumn(x0, s0, pxn, psn, .20f * width, 1f, .92f, .89f, .58f);
+            putColumn(x0, s0, pxn, psn, HALF_W * width, 1f, .94f, .92f, 0f);
         }
         for (int i = 1; i < count; i++) {
             if (!link[i]) continue;
@@ -135,20 +137,18 @@ final class SnowTrail {
         dirty = false;
     }
 
-    private void putColumn(float x0, float s0, float pxn, float psn, float off, float tilt,
-                           float r, float g, float b) {
+    private void putColumn(float x0, float s0, float pxn, float psn, float off,
+                           float r, float g, float b, float alpha) {
         float x = x0 + pxn * off;
         float s = s0 + psn * off;
-        float y = WorldBuilder.terrainH(x, s) + 0.035f;
-        float nl = (float) Math.sqrt(tilt * tilt + 1f + WorldBuilder.SLOPE * WorldBuilder.SLOPE);
+        float y = WorldBuilder.terrainH(x, s) + 0.018f;
         int k = vCount * FLOATS_PER_VERT;
         vdata[k++] = x + Course.x(s); vdata[k++] = y + Course.lift(s); vdata[k++] = -s;
-        vdata[k++] = tilt / nl; vdata[k++] = 1f / nl; vdata[k++] = (Course.grade(s) + tilt*Course.turn(s)) / nl;
-        vdata[k++] = r; vdata[k++] = g; vdata[k++] = b; vdata[k++] = 0.18f;
+        vdata[k++] = r; vdata[k++] = g; vdata[k++] = b; vdata[k++] = alpha;
         vCount++;
     }
 
-    void draw(int aPos, int aNorm, int aCol) {
+    void draw(int aPos, int aCol) {
         if (count < 2) return;
         if (dirty) rebuild();
         if (iCount == 0) return;
@@ -156,9 +156,7 @@ final class SnowTrail {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo[0]);
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0);
         GLES20.glEnableVertexAttribArray(aPos);
-        GLES20.glVertexAttribPointer(aNorm, 3, GLES20.GL_FLOAT, false, stride, 3 * 4);
-        GLES20.glEnableVertexAttribArray(aNorm);
-        GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, stride, 6 * 4);
+        GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, stride, 3 * 4);
         GLES20.glEnableVertexAttribArray(aCol);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo[0]);
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, iCount, GLES20.GL_UNSIGNED_SHORT, 0);

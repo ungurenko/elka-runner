@@ -242,7 +242,14 @@ final class WorldBuilder {
                         + (section==1 ? 1-smoothstep(0,39,s) : 0)
                         + (section==3 ? smoothstep(5,35,s)*(1-smoothstep(74,120,s)) : 0);
                 shade = Math.max(shade,cover*(.58f+.26f*cloud));
-                if (section==1 && Math.abs(x)>16) shade=Math.max(shade,ravine(x,s)*.035f);
+                if (section == 1) {
+                    if (Math.abs(x) > 16) shade = Math.max(shade, ravine(x,s) * .035f);
+                    // The two bridge portals cast parallel bands across the deck.
+                    float caster = s + 10f * lengthScale * shadowZ;
+                    float band = Math.min(Math.abs(caster - 48f), Math.abs(caster - 112f));
+                    float deck = 1f - smoothstep(15f, 17f, Math.abs(x - 10f * lengthScale * shadowX));
+                    shade = Math.max(shade, deck * .84f * (1f - smoothstep(.5f, 2.6f, band)));
+                }
                 // Only local trees contribute to the bake. Fade to a common seam.
                 shade = cloudShade(shade,cloud,s);
                 col[0] *= 1f - shade * 0.37f;
@@ -316,22 +323,27 @@ final class WorldBuilder {
     private static void outcrop(MeshBuilder b, Random rnd, float x, float s, float radius) {
         float y = terrainH(x,s);
         float[] width = {1.12f,1,.82f,.9f,.77f,.35f,0};
+        float lean = .26f * (float)Math.sin(s * .53f + x);
+        float capDepth = .65f + .35f * (float)Math.cos(x * .72f);
         float[] height = {-.68f,.36f,.81f,.82f,1.04f,1.14f,1.16f};
         float[] shade = {.095f,.18f,.24f,.83f,.96f,1,1};
         float rise = radius*(.85f+rnd.nextFloat()*.6f);
-        if (radius>6) rise *= 1.32f;
+        if (radius>6) rise *= 1.24f + .32f * (float)Math.sin(x + s*.32f);
         int start = b.vertexCount();
         for (int i=0;i<9;i++) {
-            double a = i*Math.PI*2/9;
+            double a = i*Math.PI*2/9 + x*.31;
             float dx=(float)Math.cos(a), dz=(float)Math.sin(a);
             float r=radius*(.75f+rnd.nextFloat()*.41f);
             float cut=rnd.nextFloat()*.27f;
             for (int j=0;j<width.length;j++) {
                 boolean cap = j>=3;
                 float h = height[j] - (j==6?0:cut*width[j]);
+                if (cap) h -= (height[j] - .82f) * (1f - capDepth);
+                float reach = r * width[j];
+                if (j == 1) reach *= .94f + .17f * (float)Math.sin(3*a + s);
                 float t = shade[j] * (cap ? 1f : .68f+cut*1.6f);
                 b.gloss(cap?.21f:.09f);
-                b.vertex(x+dx*r*width[j]+.19f*radius*height[j],y+h*rise,-s+dz*r*width[j]*1.18f,
+                b.vertex(x+dx*reach+lean*radius*height[j],y+h*rise,-s+dz*reach*1.18f,
                         dx*width[j],cap?(j==3?.08f:1):.16f,dz*width[j],
                         t,cap?t:t*1.23f,cap?1:t*1.65f,1);
             }
@@ -339,9 +351,34 @@ final class WorldBuilder {
         for (int i=0;i<9;i++) {
             for (int j=0;j<6;j++) {
                 int p=start+7*i+j, q=start+7*((i+1)%9)+j;
-                b.quad(p,p+1,q+1,q);
+                if (j < 2) {
+                    slateFace(b, p, q);
+                } else {
+                    b.quad(p,p+1,q+1,q);
+                }
             }
         }
+    }
+
+    // Split the rock normals along ridges, keeping the snow cap smooth.
+    private static void slateFace(MeshBuilder b, int p, int q) {
+        float[] pos = b.posArray(), col = b.colArray();
+        int a = 3*p, c = 3*q;
+        float ux = pos[a+3]-pos[a], uy = pos[a+4]-pos[a+1], uz = pos[a+5]-pos[a+2];
+        float vx = pos[c]-pos[a], vy = pos[c+1]-pos[a+1], vz = pos[c+2]-pos[a+2];
+        float nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+        float weight = .62f / (float)Math.sqrt(nx*nx + ny*ny + nz*nz);
+        float[] normals = b.normArray();
+        int first = b.vertexCount();
+        b.gloss(.06f);
+        for (int v : new int[]{p,p+1,q+1,q}) {
+            int i = 3*v;
+            float t = col[4*v];
+            b.vertex(pos[i], pos[i+1], pos[i+2],
+                    weight*nx + .38f*normals[i], weight*ny + .38f*normals[i+1],
+                    weight*nz + .38f*normals[i+2], t*1.22f, t*1.26f, t*1.45f, 1);
+        }
+        b.quad(first,first+1,first+2,first+3);
     }
 
     static float chaletS(int side) { return side < 0 ? 61f : 115f; }
@@ -367,6 +404,7 @@ final class WorldBuilder {
 
     static final class SideTree {
         float x, s, h, widthK, baseY;
+        float radialScale() { return widthK / (widthK < .266f ? .245f : .289f); }
     }
 
     static SideTree[] sideTrees(int section) {
@@ -385,13 +423,16 @@ final class WorldBuilder {
                 float length = section==0 ? 80 : section==1 ? 32 : 91;
                 t.s = start + length*((i-52)/2+rnd.nextFloat())/36;
                 t.x = (left?-1:1)*(i%6<2 ? 19+rnd.nextFloat()*2 : 23+rnd.nextFloat()*17);
-                t.h = 10+rnd.nextFloat()*10;
-                t.widthK=.23f+rnd.nextFloat()*.06f;
+                // Offset the two banks and break the canopy into groups with clearings.
+                float grove = .5f + .5f * (float)Math.sin(t.s * .23f + (left ? 0f : 2.4f));
+                t.x += (left ? -1 : 1) * (1f - grove) * 9f;
+                t.h = (8f+rnd.nextFloat()*12f) * (.65f + .43f*grove);
+                t.widthK=.20f+rnd.nextFloat()*.14f;
             }
             if (section==1 && t.s>27 && t.s<136) {
                 t.x = (left?-1:1)*(34+rnd.nextFloat()*20);
             }
-            if (Course.lodge(section,left?-1:1) && Math.abs(t.s - chaletS(left ? -1 : 1)) < 8f && ax < 30f) {
+            if (Course.lodge(section,left?-1:1) && Math.abs(t.s - chaletS(left ? -1 : 1)) < 8f && Math.abs(t.x) < 30f) {
                 t.x = left ? -32f : 32f;
             }
             if (section==2 && t.s>12 && t.s<149) {
@@ -439,7 +480,7 @@ final class WorldBuilder {
             for (int j = 0; j < perTree; j++) {
                 float u = j / (float) (perTree - 1);
                 float y = t.baseY + t.h * (0.26f + 0.62f * u);
-                float rr = t.h * (t.widthK < 0.266f ? 0.225f : 0.296f) * (0.76f - 0.62f * u);
+                float rr = t.h * t.radialScale() * (t.widthK < 0.266f ? 0.225f : 0.296f) * (0.76f - 0.62f * u);
                 float a = u * 4.0f * (float) (Math.PI * 2) + i * 1.3f;
                 pos[k * 3] = t.x + Course.x(section*SECTION_LEN+t.s) + rr * (float) Math.cos(a);
                 pos[k * 3 + 1] = y + Course.lift(section*SECTION_LEN+t.s);

@@ -57,6 +57,7 @@ final class GameRenderer {
     private float pointScale = 650f;
 
     // Programs and locations.
+    private int progTrail, aTrailPos, aTrailCol, uTrailMVP, uTrailColor;
     private int progWorld, progTex, progSnow, progLights, progPowder;
     private int aWorldPos, aWorldNorm, aWorldCol, uWorldMVP, uWorldModel, uWorldCam, uWorldLight;
     private int uWorldSunColor, uWorldRimColor, uWorldSkyColor, uWorldGroundColor, uWorldFogRange, uWorldFogColor, uWorldFogSunColor, uWorldTint, uWorldSnowTex, uPiste, uWorldTime;
@@ -78,7 +79,7 @@ final class GameRenderer {
     private ShadowBatch shadowLong, shadowContact, shadowRunner;
     private SnowTrail snowTrail;
     private SnowDust snowDust;
-    private int texPoint, texGlow, texSnow, texPiste, texShadow;
+    private int texPoint, texGlow, texSnow, texPiste, texShadow, texContact;
     private Backdrop backdrop;
 
     // Matrices (preallocated).
@@ -144,7 +145,8 @@ final class GameRenderer {
         snowCloud = new PointCloud(makeSnowSeeds(560), null, 560);
 
         texPoint = Texture.makePointTexture();
-        texGlow = Texture.makeGlowTexture();
+        texGlow = Texture.makeRadialTexture(false);
+        texContact = Texture.makeRadialTexture(true);
         texSnow = Texture.makeSnowDetailTexture();
         texPiste = Texture.makePisteTexture();
         texShadow = Texture.makeShadowTexture();
@@ -221,6 +223,11 @@ final class GameRenderer {
     private static int a(int p, String n) { return GLES20.glGetAttribLocation(p, n); }
 
     private void initPrograms() {
+        progTrail = link(Shaders.FLAT_VS, Shaders.FLAT_FS);
+        aTrailPos = a(progTrail, "aPos");
+        aTrailCol = a(progTrail, "aColor");
+        uTrailMVP = u(progTrail, "uMVP");
+        uTrailColor = u(progTrail, "uColor");
         progWorld = link(Shaders.WORLD_VS, Shaders.WORLD_FS);
         aWorldPos = a(progWorld, "aPos");
         aWorldNorm = a(progWorld, "aNormal");
@@ -384,14 +391,6 @@ final class GameRenderer {
                 drawCableway(shift + Cableway.CROSSING, camS);
         }
 
-        if (mode != MODE_MENU) {
-            Matrix.setIdentityM(model, 0);
-            GLES20.glUniformMatrix4fv(uWorldMVP, 1, false, vp, 0);
-            GLES20.glUniformMatrix4fv(uWorldModel, 1, false, model, 0);
-            GLES20.glUniform4f(uWorldTint, 1f, 1f, 1f, 1f);
-            snowTrail.draw(aWorldPos, aWorldNorm, aWorldCol);
-        }
-
         if (treeVisible) {
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, WorldBuilder.TREE_X, treeBaseY, -WorldBuilder.TREE_S);
@@ -411,7 +410,7 @@ final class GameRenderer {
                 Matrix.rotateM(model, 0, g[3], 0, 1, 0);
                 Matrix.scaleM(model, 0, gs, gs, gs);
                 drawLit((gi & 1) == 0 ? giftRedMesh : giftTealMesh, model, 1, 1, 1, 1);
-                shadowContact.addContact(gx2, gz, 0.72f * gs, 0.72f * gs);
+                shadowContact.addContact(gx2, gz, 1.22f * gs, 1.22f * gs);
                 shadowLong.addLong(gx2, gz, SHADOW_DX, SHADOW_DZ,
                         1.25f * gs * SHADOW_K, 0.58f * gs, 0.32f * gs, 3);
             }
@@ -463,15 +462,15 @@ final class GameRenderer {
             float os = ob.scale;
             float contactR, height, baseW;
             if (ob.type == GameState.OB_SNOWMAN) {
-                contactR = 0.88f * os;
+                contactR = 1.18f * os;
                 height = 2.50f * os;
                 baseW = 0.68f * os;
             } else if (ob.type == GameState.OB_ICE) {
-                contactR = 0.90f * os;
+                contactR = 1.20f * os;
                 height = 2.20f * os;
                 baseW = 0.72f * os;
             } else {
-                contactR = 0.74f * os;
+                contactR = 1.24f * os;
                 height = 1.30f * os;
                 baseW = 0.58f * os;
             }
@@ -487,8 +486,10 @@ final class GameRenderer {
             float gy = WorldBuilder.terrainH(s.x, s.s);
             float bob = 0.10f * sinf(time * 3.2f + s.phase);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, s.x + Course.x(s.s), gy + Course.lift(s.s) + s.y + bob, -s.s);
-            Matrix.rotateM(model, 0, 32f * sinf(time * 2.5f + s.phase), 0f, 1f, 0f);
+            float starX = s.x + Course.x(s.s);
+            Matrix.translateM(model, 0, starX, gy + Course.lift(s.s) + s.y + bob, -s.s);
+            float facing = (float)Math.toDegrees(Math.atan2(camX - starX, camZ + s.s));
+            Matrix.rotateM(model, 0, facing + 24f * sinf(time * 2.5f + s.phase), 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f);
             drawLit(starMesh, model, 1f, 1f, 1f, 1f);
         }
@@ -498,40 +499,39 @@ final class GameRenderer {
         float baseY = WorldBuilder.terrainH(px, ps) + Course.lift(ps);
         float heading = (float)Math.toDegrees(Math.atan(Course.turn(ps)));
         float py = baseY + state.y;
-        boolean rBlink = mode == MODE_PLAYING && state.invuln > 0f && !state.gameOver
-                && (((int) (state.runTime * 11f)) & 1) == 0;
-        if (!rBlink) {
-            float leanRad, pitchRad;
-            if (mode == MODE_MENU) {
-                leanRad = 0f;
-                pitchRad = (float) Math.atan(WorldBuilder.SLOPE);
+        // Keep the board visible throughout the brief protection after a hit.
+        float pulse = mode == MODE_MENU ? 0f : Math.min(1f, state.invuln * 4f)
+                * (.5f + .5f * cosf((1.8f - state.invuln) * 17f));
+        float leanRad, pitchRad;
+        if (mode == MODE_MENU) {
+            leanRad = 0f;
+            pitchRad = (float) Math.atan(WorldBuilder.SLOPE);
+        } else {
+            leanRad = clamp(state.carve() * 0.055f, -0.5f, 0.5f);
+            if (state.grounded) {
+                pitchRad = -(float) Math.atan(state.groundGrade());
             } else {
-                leanRad = clamp(state.carve() * 0.055f, -0.5f, 0.5f);
-                if (state.grounded) {
-                    pitchRad = -(float) Math.atan(state.groundGrade());
-                } else {
-                    pitchRad = clamp(-state.vy * 0.03f, -0.4f, 0.4f);
-                    if (state.trickActive) pitchRad += state.trickAngle;
-                }
+                pitchRad = clamp(-state.vy * 0.03f, -0.4f, 0.4f);
+                if (state.trickActive) pitchRad += state.trickAngle;
             }
-            Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, px + Course.x(ps), py, -ps);
-            Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f);
-            Matrix.rotateM(model, 0, -heading, 0, 1, 0);
-            // Spin around the hips in flight, then return the pivot to the board for landing.
-            float pivot = state.trickActive ? 1.12f * clamp(state.y / 0.85f, 0f, 1f) : 0f;
-            Matrix.translateM(model, 0, 0, pivot, 0);
-            Matrix.rotateM(model, 0, (float) Math.toDegrees(pitchRad), 1f, 0f, 0f);
-            Matrix.translateM(model, 0, 0, -pivot, 0);
-            Matrix.rotateM(model, 0, -31f - leanRad * 34f, 0f, 1f, 0f);
-            // Set the carving edge on the snow instead of pushing it below the surface.
-            Matrix.translateM(model, 0, 0, 0.25f * Math.abs(sinf(leanRad)), 0);
-            Matrix.rotateM(model, 0, (float) Math.toDegrees(leanRad), 0f, 0f, 1f);
-            drawLit(boardMesh, model, 1.45f, 1.22f, 1.02f, 1f);
-            rider.update(model, state, mode == MODE_MENU ? time : state.runTime, mode == MODE_MENU);
-            for (int i = 0; i < rider.meshes.length; i++) {
-                drawLit(rider.meshes[i], rider.pose[i], 1.95f, 1.74f, 1.16f, 1f);
-            }
+        }
+        Matrix.setIdentityM(model, 0);
+        Matrix.translateM(model, 0, px + Course.x(ps), py, -ps);
+        Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f);
+        Matrix.rotateM(model, 0, -heading, 0, 1, 0);
+        // Spin around the hips in flight, then return the pivot to the board for landing.
+        float pivot = state.trickActive ? 1.12f * clamp(state.y / 0.85f, 0f, 1f) : 0f;
+        Matrix.translateM(model, 0, 0, pivot, 0);
+        Matrix.rotateM(model, 0, (float) Math.toDegrees(pitchRad), 1f, 0f, 0f);
+        Matrix.translateM(model, 0, 0, -pivot, 0);
+        Matrix.rotateM(model, 0, -31f - leanRad * 34f, 0f, 1f, 0f);
+        // Set the carving edge on the snow instead of pushing it below the surface.
+        Matrix.translateM(model, 0, 0, 0.25f * Math.abs(sinf(leanRad)), 0);
+        Matrix.rotateM(model, 0, (float) Math.toDegrees(leanRad), 0f, 0f, 1f);
+        drawLit(boardMesh, model, 1.45f, 1.22f, 1.02f, 1f);
+        rider.update(model, state, mode == MODE_MENU ? time : state.runTime, mode == MODE_MENU);
+        for (int i = 0; i < rider.meshes.length; i++) {
+            drawLit(rider.meshes[i], rider.pose[i], 1.95f + pulse, 1.74f + 1.7f * pulse, 1.16f + 2.4f * pulse, 1f);
         }
 
         // Runner's own cast shadow and tight contact patch fade as the rider lifts off the snow.
@@ -541,10 +541,16 @@ final class GameRenderer {
         float runnerShadowAlpha = 0.58f * airFade;
 
         // ---- 4. Long cast shadows, contact darkening and the runner's ground shadow ----
-        GLES20.glUseProgram(progTex);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glDepthMask(false);
+        if (mode != MODE_MENU) {
+            GLES20.glUseProgram(progTrail);
+            GLES20.glUniformMatrix4fv(uTrailMVP, 1, false, vp, 0);
+            GLES20.glUniform4f(uTrailColor, 1f, 1f, 1f, 1f);
+            snowTrail.draw(aTrailPos, aTrailCol);
+        }
+        GLES20.glUseProgram(progTex);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texShadow);
         GLES20.glUniform1i(uTexSampler, 0);
@@ -560,7 +566,7 @@ final class GameRenderer {
             shadowRunner.draw(aTexPos, aTexUV);
         }
 
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texContact);
         Matrix.setIdentityM(model, 0);
         float contactY = state.grounded ? py : baseY;
         float contactPitch = (float) Math.toDegrees(Math.atan(state.groundGrade()));
@@ -568,16 +574,16 @@ final class GameRenderer {
         Matrix.rotateM(model, 0, -heading, 0, 1, 0);
         Matrix.rotateM(model, 0, contactPitch, 1f, 0f, 0f);
         Matrix.rotateM(model, 0, -31f - clamp(state.carve() * 0.055f, -0.5f, 0.5f) * 34f, 0f, 1f, 0f);
-        Matrix.scaleM(model, 0, 1.6f, 1f, 3.3f);
+        Matrix.scaleM(model, 0, 1.44f, 1f, 3.65f);
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
         GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
-        GLES20.glUniform4f(uTexTint, 0.14f, 0.22f, 0.60f, 0.83f * airFade);
+        GLES20.glUniform4f(uTexTint, 0.14f, 0.22f, 0.60f, 0.71f * airFade);
         shadowMesh.bind(aTexPos, aTexUV);
         shadowMesh.draw();
 
         if (!shadowContact.isEmpty()) {
             GLES20.glUniformMatrix4fv(uTexMVP, 1, false, vp, 0);
-            GLES20.glUniform4f(uTexTint, 0.14f, 0.22f, 0.60f, 0.70f);
+            GLES20.glUniform4f(uTexTint, 0.14f, 0.22f, 0.55f, 0.61f);
             shadowContact.draw(aTexPos, aTexUV);
         }
 
@@ -714,7 +720,8 @@ final class GameRenderer {
             Matrix.rotateM(model, 0, i * 137.5f, 0, 1, 0);
             boolean narrow = tree.widthK < 0.266f;
             float scale = tree.h / 9f;
-            Matrix.scaleM(model, 0, scale, scale, scale);
+            float radial = scale * tree.radialScale();
+            Matrix.scaleM(model, 0, radial, scale, radial);
             Mesh conifer = narrow ? spruce : fir;
             if (Math.abs(distance) > 63f || Math.abs(tree.x)>31f) conifer = narrow ? farSpruce : farFir;
             drawLit(conifer, model, 1, 1, 1, 1);
