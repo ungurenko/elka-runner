@@ -35,7 +35,10 @@ final class SnowTrail {
     private boolean dirty = false;
     private boolean allocated = false;
 
-    SnowTrail() {
+    private final Course course;
+
+    SnowTrail(Course course) {
+        this.course=course;
         vbuf = ByteBuffer.allocateDirect(vdata.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         ibuf = ByteBuffer.allocateDirect(idata.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
     }
@@ -143,7 +146,7 @@ final class SnowTrail {
         float s = s0 + psn * off;
         float y = WorldBuilder.terrainH(x, s) + 0.018f;
         int k = vCount * FLOATS_PER_VERT;
-        vdata[k++] = x + Course.x(s); vdata[k++] = y + Course.lift(s); vdata[k++] = -s;
+        vdata[k++] = x + course.x(s); vdata[k++] = y + course.lift(x,s); vdata[k++] = -s;
         vdata[k++] = r; vdata[k++] = g; vdata[k++] = b; vdata[k++] = alpha;
         vCount++;
     }

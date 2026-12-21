@@ -50,6 +50,14 @@ public class GameView extends GLSurfaceView {
         setFocusableInTouchMode(false);
     }
 
+    void resetTo(int newMode) {
+        // Publish the fresh state and the mode together, between two rendered frames.
+        queueEvent(() -> {
+            state.reset();
+            setMode(newMode);
+        });
+    }
+
     void setMode(int m) { if (m != MODE_PLAYING) releaseAll(); mode = m; }
     int getMode() { return mode; }
 

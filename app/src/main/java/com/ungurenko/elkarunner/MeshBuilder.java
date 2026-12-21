@@ -12,6 +12,17 @@ final class MeshBuilder {
     private int vCount = 0;
     private int iCount = 0;
 
+    MeshBuilder copy() {
+        MeshBuilder b=new MeshBuilder();
+        b.vCount=vCount;
+        b.iCount=iCount;
+        b.pos=Arrays.copyOf(pos,vCount*3);
+        b.norm=Arrays.copyOf(norm,vCount*3);
+        b.col=Arrays.copyOf(col,vCount*4);
+        b.idx=idx;
+        return b;
+    }
+
     int vertexCount() { return vCount; }
     int indexCount() { return iCount; }
     float[] posArray() { return pos; }

@@ -19,7 +19,10 @@ final class ShadowBatch {
     private final float[] uv = new float[MAX_VERTS * 2];
     private int quads;
 
-    ShadowBatch() {
+    private final Course course;
+
+    ShadowBatch(Course course) {
+        this.course=course;
         int[] ids = new int[3];
         GLES20.glGenBuffers(3, ids, 0);
         vboPos = ids[0];
@@ -59,8 +62,8 @@ final class ShadowBatch {
     }
 
     private void putVertex(int v, float x, float z, float u, float w) {
-        pos[v * 3] = x + Course.x(-z);
-        pos[v * 3 + 1] = groundY(x, z) + Course.lift(-z);
+        pos[v * 3] = x + course.x(-z);
+        pos[v * 3 + 1] = groundY(x, z) + course.lift(x,-z);
         pos[v * 3 + 2] = z;
         uv[v * 2] = u;
         uv[v * 2 + 1] = w;

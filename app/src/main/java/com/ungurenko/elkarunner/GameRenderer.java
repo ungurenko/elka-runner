@@ -20,7 +20,6 @@ final class GameRenderer {
     private static final float FOG_START = 14f;
     private static final float FOG_END = 215f;
     private static final float TILT_DEG = (float) Math.toDegrees(Math.atan(WorldBuilder.SLOPE));
-    private static final float TAN_HALF_Y = (float) Math.tan(Math.toRadians(FOV_Y * 0.5f));
 
     // Key, reflection and shadow projection share the sky's solar coordinates.
     private static final float[] LIGHT_DIR = normalizeDir(
@@ -59,6 +58,7 @@ final class GameRenderer {
     // Programs and locations.
     private int progTrail, aTrailPos, aTrailCol, uTrailMVP, uTrailColor;
     private int progWorld, progTex, progSnow, progLights, progPowder;
+    private int uWorldCurve,uLightsCurve;
     private int aWorldPos, aWorldNorm, aWorldCol, uWorldMVP, uWorldModel, uWorldCam, uWorldLight;
     private int uWorldSunColor, uWorldRimColor, uWorldSkyColor, uWorldGroundColor, uWorldFogRange, uWorldFogColor, uWorldFogSunColor, uWorldTint, uWorldSnowTex, uPiste, uWorldTime;
     private int aTexPos, aTexUV, uTexMVP, uTexSampler, uTexTint, uTexGrade;
@@ -69,9 +69,9 @@ final class GameRenderer {
     // Meshes and textures.
     private Rider rider;
     private Mesh fir, spruce, farFir, farSpruce, lodge, chalet, woolly;
-    private final WorldBuilder.SideTree[][] forests = new WorldBuilder.SideTree[Course.SECTIONS][];
-    private final Mesh[] slopes = new Mesh[Course.SECTIONS];
-    private final PointCloud[] garlands = new PointCloud[Course.SECTIONS];
+    private final WorldBuilder.SideTree[][] forests = new WorldBuilder.SideTree[10][];
+    private final Mesh[] slopes = new Mesh[Course.COUNT];
+    private final PointCloud[] garlands = new PointCloud[Course.COUNT];
     private Mesh cable, cabin;
     private Mesh treeMesh, rampMesh, boardMesh, snowmanMesh, giftRedMesh, giftTealMesh, iceMesh, starMesh;
     private TexMesh spriteMesh, shadowMesh;
@@ -92,6 +92,9 @@ final class GameRenderer {
     // Camera.
     private float camX, camY, camZ, lookX, lookY, lookZ;
     private float camSmoothX = 0f;
+    private final Course course;
+    private float cameraPitch, cameraTurn, fov=FOV_Y, previousS=-100;
+    private final Mesh[] markers=new Mesh[4];
     private float menuAngle, timeInMenu;
 
     // Look.
@@ -100,19 +103,24 @@ final class GameRenderer {
     GameRenderer(Context ctx, GameState state) {
         this.ctx = ctx;
         this.state = state;
+        this.course=state.course;
         this.backdrop = new Backdrop(ctx);
     }
 
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         initPrograms();
 
-        for (int i=0;i<Course.SECTIONS;i++) {
-            forests[i] = WorldBuilder.sideTrees(i);
-            MeshBuilder slope = WorldBuilder.buildSlope(SHADOW_DX, SHADOW_DZ, SHADOW_K, i, forests[i]);
-            Course.bend(slope,i);
-            slopes[i] = new Mesh(slope);
-            float[][] beads = WorldBuilder.buildSideLights(forests[i],i);
-            garlands[i] = new PointCloud(beads[0],beads[1],beads[0].length/3);
+        for (int i=0;i<4;i++) markers[i]=new Mesh(Landmarks.marker(i>=2,(i&1)==0?-1:1));
+        for (int scene=0;scene<forests.length;scene++) {
+            forests[scene]=WorldBuilder.sideTrees(scene);
+            MeshBuilder base=WorldBuilder.buildSlope(SHADOW_DX, SHADOW_DZ, SHADOW_K, scene, forests[scene]);
+            for(int id=scene*3;id<Math.min(Course.COUNT,scene*3+3);id++) {
+                MeshBuilder slope=base.copy();
+                Course.bend(slope,id);
+                slopes[id]=new Mesh(slope);
+                float[][] beads=WorldBuilder.buildSideLights(forests[scene],id);
+                if(beads[0].length>0) garlands[id]=new PointCloud(beads[0],beads[1],beads[0].length/3);
+            }
         }
         cable = new Mesh(Cableway.line());
         cabin = new Mesh(Cableway.cabin());
@@ -134,11 +142,11 @@ final class GameRenderer {
         starMesh = new Mesh(CharacterBuilder.buildStar());
         shadowMesh = makeShadowMesh();
         spriteMesh = makeSpriteMesh();
-        shadowLong = new ShadowBatch();
-        shadowContact = new ShadowBatch();
-        shadowRunner = new ShadowBatch();
-        snowTrail = new SnowTrail();
-        snowDust = new SnowDust();
+        shadowLong = new ShadowBatch(course);
+        shadowContact = new ShadowBatch(course);
+        shadowRunner = new ShadowBatch(course);
+        snowTrail = new SnowTrail(course);
+        snowDust = new SnowDust(course);
 
         float[][] lights = WorldBuilder.buildLights();
         lightsCloud = new PointCloud(lights[0], lights[1], lights[0].length / 3);
@@ -233,6 +241,7 @@ final class GameRenderer {
         aWorldNorm = a(progWorld, "aNormal");
         aWorldCol = a(progWorld, "aColor");
         uWorldMVP = u(progWorld, "uMVP");
+        uWorldCurve=u(progWorld,"uCurve");
         uWorldModel = u(progWorld, "uModel");
         uWorldCam = u(progWorld, "uCamPos");
         uWorldLight = u(progWorld, "uLightDir");
@@ -268,6 +277,7 @@ final class GameRenderer {
         progLights = link(Shaders.LIGHTS_VS, Shaders.LIGHTS_FS);
         aLightsPos = a(progLights, "aPos");
         aLightsCol = a(progLights, "aColor");
+        uLightsCurve=u(progLights,"uCurve");
         uLightsMVP = u(progLights, "uMVP");
         uLightsTime = u(progLights, "uTime");
         uLightsPointScale = u(progLights, "uPointScale");
@@ -295,20 +305,32 @@ final class GameRenderer {
             lookX = WorldBuilder.TREE_X - r * 0.36f * cosf(menuAngle);
             lookY = gy + 6.8f;
             lookZ = -WorldBuilder.TREE_S + r * 0.36f * sinf(menuAngle);
-            camSmoothX = 0f;
+            camSmoothX=0;
+            previousS=-100;
+            fov=FOV_Y;
         } else {
-            camSmoothX += (state.x * 0.85f - camSmoothX) * Math.min(1f, dt * 4f);
-            float camS = state.distance - 8.6f;
-            camX = camSmoothX + Course.x(camS);
-            camY = WorldBuilder.terrainH(camSmoothX, camS) + Course.lift(camS) + 3.25f + state.y * 0.30f;
-            camZ = -camS;
-            float lookS = state.distance + 12f;
-            float s = state.distance;
-            lookX = camSmoothX * .68f + state.x * .32f + Course.x(s)
-                    + .5f * (Course.x(s+12) - Course.x(s-12));
-            lookY = WorldBuilder.terrainH(state.x, s) + Course.lift(s) + .5f + .38f*(Course.lift(s+12)-Course.lift(s)) + state.y * 0.30f;
-            lookZ = -lookS;
+            float s=state.distance;
+            boolean restart=Math.abs(previousS-s)>6;
+            previousS=s;
+            float smooth=restart?1:Math.min(1,dt*6);
+            camSmoothX+=(state.x*.87f-camSmoothX)*smooth;
+            float camS=s-8.6f;
+            float lead=11+state.speed*.28f;
+            float pitch=(course.floor(state.x,s+lead)-course.floor(state.x,s-4))/(lead+4);
+            float turn=(course.x(s+lead)-course.x(s-5))/(lead+5);
+            cameraPitch+=(pitch-cameraPitch)*smooth;
+            cameraTurn+=(turn-cameraTurn)*smooth;
+            camX=camSmoothX+course.x(s)-cameraTurn*8.6f;
+            float ground=course.floor(state.x,s);
+            float eye=ground+3.45f-8.6f*cameraPitch+state.y*.36f;
+            camY=Math.max(course.floor(camSmoothX,camS)+2.7f,eye)-.13f*state.landing;
+            camZ=-camS;
+            lookX=camSmoothX*.6f+state.x*.4f+course.x(s)+cameraTurn*12;
+            lookY=ground+.47f+cameraPitch*11+state.y*.36f;
+            lookZ=-s-12;
+            fov+=(FOV_Y+clamp((state.speed-15)*.29f,0,5)-fov)*smooth;
         }
+        Matrix.perspectiveM(proj,0,fov,width/(float)Math.max(1,height),.4f,480f);
     }
 
     private static float sinf(float a) { return (float) Math.sin(a); }
@@ -356,7 +378,7 @@ final class GameRenderer {
             pLat = camSmoothX + clamp(state.vx, -9.5f, 9.5f) * 0.45f;
             pVert = state.y * 1.45f;
         }
-        backdrop.draw(time, view, width / (float) Math.max(1, height), TAN_HALF_Y, bgYaw, pLat, pVert);
+        backdrop.draw(time, view, width / (float) Math.max(1, height), (float)Math.tan(Math.toRadians(fov*.5f)), bgYaw, pLat, pVert);
 
         // ---- 3. Lit world: visible slope sections, tree, ramps, obstacles, stars, runner ----
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
@@ -376,7 +398,17 @@ final class GameRenderer {
         GLES20.glUniform3f(uWorldRimColor, RIM_COLOR[0], RIM_COLOR[1], RIM_COLOR[2]);
         GLES20.glUniform3f(uWorldSkyColor, SKY_COLOR[0], SKY_COLOR[1], SKY_COLOR[2]);
         GLES20.glUniform3f(uWorldGroundColor, GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2]);
-        GLES20.glUniform2f(uWorldFogRange, FOG_START, FOG_END);
+        float fogEnd=FOG_END;
+        if(mode!=MODE_MENU) {
+            int k=Course.index(state.distance);
+            if(course.id(k)!=Course.LONG) k++;
+            if(course.id(k)==Course.LONG) {
+                float offset=state.distance-k*Course.LENGTH;
+                float fade=clamp(Math.min((offset+115)/75,(110-offset)/90),0,1);
+                fogEnd-=83*fade;
+            }
+        }
+        GLES20.glUniform2f(uWorldFogRange, FOG_START, fogEnd);
         GLES20.glUniform3f(uWorldFogColor, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
         GLES20.glUniform3f(uWorldFogSunColor, FOG_SUN_COLOR[0], FOG_SUN_COLOR[1], FOG_SUN_COLOR[2]);
         GLES20.glUniform1f(uWorldTime, time);
@@ -385,9 +417,19 @@ final class GameRenderer {
             float shift = WorldBuilder.SECTION_LEN * k;
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
-            drawLit(slopes[Course.section(k)], model, 1f, 1f, 1f, 1f);
+            setCurve(uWorldCurve,k);
+            drawLit(slopes[course.id(k)], model, 1f, 1f, 1f, course.scene(k)==Course.LAKE?-1f:1f);
+            GLES20.glUniform3f(uWorldCurve,0,0,0);
             drawVillage(k, shift, camS, mode == MODE_MENU);
-            if (Course.section(k)==Cableway.SECTION && mode!=MODE_MENU)
+            if(course.scene(k)==Course.FORK) {
+                for(int side=-1;side<=1;side+=2) {
+                    float s=shift+54, x=side*2.35f;
+                    Matrix.setIdentityM(model,0);
+                    Matrix.translateM(model,0,x+course.x(s),course.floor(x,s),-s);
+                    drawLit(markers[(side==course.link(k).riskSide?2:0)+(side>0?1:0)],model,1,1,1,1);
+                }
+            }
+            if (course.scene(k)==Cableway.SECTION && mode!=MODE_MENU)
                 drawCableway(shift + Cableway.CROSSING, camS);
         }
 
@@ -405,7 +447,7 @@ final class GameRenderer {
                 float gz = tz + g[1];
                 float gs = g[2];
                 Matrix.setIdentityM(model, 0);
-                Matrix.translateM(model, 0, gx2 + Course.x(-gz), WorldBuilder.terrainH(gx2, -gz) + Course.lift(-gz), gz);
+                Matrix.translateM(model, 0, gx2 + course.x(-gz), WorldBuilder.terrainH(gx2, -gz) + course.lift(gx2,-gz), gz);
                 Matrix.rotateM(model, 0, -TILT_DEG, 1, 0, 0);
                 Matrix.rotateM(model, 0, g[3], 0, 1, 0);
                 Matrix.scaleM(model, 0, gs, gs, gs);
@@ -419,13 +461,14 @@ final class GameRenderer {
         int rampCount = state.ramps.size();
         for (int i = 0; i < rampCount; i++) {
             GameState.Ramp rp = state.ramps.get(i);
-            if (rp.s < camS - 10f || rp.s > camS + FOG_END + 12f) continue;
+            if (rp.s < state.distance - 4.5f || rp.s > camS + FOG_END + 12f) continue;
             float ry = WorldBuilder.terrainH(rp.x, rp.s);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, rp.x + Course.x(rp.s), ry + Course.lift(rp.s), -rp.s);
+            Matrix.translateM(model, 0, rp.x + course.x(rp.s), ry + course.lift(rp.x,rp.s), -rp.s);
             // Shear the local downhill axis so the deck projects onto its gameplay footprint.
-            model[8] = -Course.turn(rp.s);
-            model[9] = -Course.rise(rp.s);
+            model[8] = -course.turn(rp.s);
+            model[9] = -course.grade(rp.x,rp.s)-WorldBuilder.SLOPE;
+            model[1] = course.bank(rp.s);
             Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f);
             float k = rp.used ? 0.78f : 1f;
             drawLit(rampMesh, model, k, k, k, 1f);
@@ -439,14 +482,14 @@ final class GameRenderer {
         int obCount = state.obstacles.size();
         for (int i = 0; i < obCount; i++) {
             GameState.Obstacle ob = state.obstacles.get(i);
-            if (ob.s < camS - 10f || ob.s > camS + FOG_END + 12f) continue;
+            if (ob.s < state.distance - 3.5f || ob.s > camS + FOG_END + 12f) continue;
             float oy = WorldBuilder.terrainH(ob.x, ob.s);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, ob.x + Course.x(ob.s), oy + Course.lift(ob.s), -ob.s);
+            Matrix.translateM(model, 0, ob.x + course.x(ob.s), oy + course.lift(ob.x,ob.s), -ob.s);
             // Keep the snowman's expression visible to approaching riders.
             float yaw = ob.type == GameState.OB_SNOWMAN ? (ob.yaw % 42f) - 21f : ob.yaw;
             if (ob.type == GameState.OB_GIFT_RED || ob.type == GameState.OB_GIFT_TEAL) {
-                Matrix.rotateM(model, 0, (float)Math.toDegrees(Math.atan(Course.grade(ob.s))), 1, 0, 0);
+                Matrix.rotateM(model, 0, (float)Math.toDegrees(Math.atan(course.grade(ob.x,ob.s))), 1, 0, 0);
             }
             Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, ob.scale, ob.scale, ob.scale);
@@ -486,8 +529,8 @@ final class GameRenderer {
             float gy = WorldBuilder.terrainH(s.x, s.s);
             float bob = 0.10f * sinf(time * 3.2f + s.phase);
             Matrix.setIdentityM(model, 0);
-            float starX = s.x + Course.x(s.s);
-            Matrix.translateM(model, 0, starX, gy + Course.lift(s.s) + s.y + bob, -s.s);
+            float starX = s.x + course.x(s.s);
+            Matrix.translateM(model, 0, starX, gy + course.lift(s.x,s.s) + s.y + bob, -s.s);
             float facing = (float)Math.toDegrees(Math.atan2(camX - starX, camZ + s.s));
             Matrix.rotateM(model, 0, facing + 24f * sinf(time * 2.5f + s.phase), 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 0.96f, 0.96f, 0.96f);
@@ -496,8 +539,8 @@ final class GameRenderer {
 
         float px = mode == MODE_MENU ? 0.1f : state.x;
         float ps = mode == MODE_MENU ? 7.4f : state.distance;
-        float baseY = WorldBuilder.terrainH(px, ps) + Course.lift(ps);
-        float heading = (float)Math.toDegrees(Math.atan(Course.turn(ps)));
+        float baseY = WorldBuilder.terrainH(px, ps) + course.lift(px,ps);
+        float heading = (float)Math.toDegrees(Math.atan(course.turn(ps)));
         float py = baseY + state.y;
         // Keep the board visible throughout the brief protection after a hit.
         float pulse = mode == MODE_MENU ? 0f : Math.min(1f, state.invuln * 4f)
@@ -516,7 +559,7 @@ final class GameRenderer {
             }
         }
         Matrix.setIdentityM(model, 0);
-        Matrix.translateM(model, 0, px + Course.x(ps), py, -ps);
+        Matrix.translateM(model, 0, px + course.x(ps), py, -ps);
         Matrix.rotateM(model, 0, 180f, 0f, 1f, 0f);
         Matrix.rotateM(model, 0, -heading, 0, 1, 0);
         // Spin around the hips in flight, then return the pivot to the board for landing.
@@ -524,6 +567,7 @@ final class GameRenderer {
         Matrix.translateM(model, 0, 0, pivot, 0);
         Matrix.rotateM(model, 0, (float) Math.toDegrees(pitchRad), 1f, 0f, 0f);
         Matrix.translateM(model, 0, 0, -pivot, 0);
+        if(state.grounded && mode!=MODE_MENU) Matrix.rotateM(model,0,-(float)Math.toDegrees(Math.atan(course.bank(ps))),0,0,1);
         Matrix.rotateM(model, 0, -31f - leanRad * 34f, 0f, 1f, 0f);
         // Set the carving edge on the snow instead of pushing it below the surface.
         Matrix.translateM(model, 0, 0, 0.25f * Math.abs(sinf(leanRad)), 0);
@@ -570,9 +614,10 @@ final class GameRenderer {
         Matrix.setIdentityM(model, 0);
         float contactY = state.grounded ? py : baseY;
         float contactPitch = (float) Math.toDegrees(Math.atan(state.groundGrade()));
-        Matrix.translateM(model, 0, px + Course.x(ps), contactY + 0.055f, -ps);
+        Matrix.translateM(model, 0, px + course.x(ps), contactY + 0.055f, -ps);
         Matrix.rotateM(model, 0, -heading, 0, 1, 0);
         Matrix.rotateM(model, 0, contactPitch, 1f, 0f, 0f);
+        if(state.grounded && mode!=MODE_MENU) Matrix.rotateM(model,0,-(float)Math.toDegrees(Math.atan(course.bank(ps))),0,0,1);
         Matrix.rotateM(model, 0, -31f - clamp(state.carve() * 0.055f, -0.5f, 0.5f) * 34f, 0f, 1f, 0f);
         Matrix.scaleM(model, 0, 1.44f, 1f, 3.65f);
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
@@ -592,14 +637,29 @@ final class GameRenderer {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
         spriteMesh.bind(aTexPos, aTexUV);
         for (int k = kFirst; k <= kLast; k++) {
+            if(course.scene(k)==Course.VILLAGE) {
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
+                for(int i=0;i<10;i++) {
+                    int side=i%2==0?1:-1;
+                    float x=side*(21+i%3), s=k*Course.LENGTH+13+i*14;
+                    if(s<camS || s>camS+88) continue;
+                    float h=course.floor(x,s)+8.4f;
+                    for(int j=0;j<5;j++) {
+                        float age=(time*.22f+i*.41f+j*.2f)%1;
+                        GLES20.glUniform4f(uTexTint,.92f,.86f,1,.48f*(1-age));
+                        windowGlow(course.x(s)+x+2.7f*age,h+6*age,-s,2+5*age);
+                    }
+                }
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE);
+            }
             for (int side = -1; side <= 1; side += 2) {
-                if (!Course.lodge(k,side)) continue;
+                if (!Course.lodge(course.scene(k),side)) continue;
                 float s = WorldBuilder.chaletS(side) + k * WorldBuilder.SECTION_LEN;
                 float depth = mode == MODE_MENU ? camS - s : s - camS;
                 if (depth < 0 || depth > 110) continue;
                 float x = side * 22f;
-                float y = WorldBuilder.terrainH(x, s) + Course.lift(s);
-                x += Course.x(s);
+                float y = course.floor(x,s);
+                x += course.x(s);
                 float strength = .86f * clamp((110 - depth) / 54f, 0, 1);
                 GLES20.glUniform4f(uTexTint, 1f, .49f, .095f, strength);
                 // Place halos just in front of the glazing, retaining depth occlusion.
@@ -624,7 +684,7 @@ final class GameRenderer {
             if (s.s < camS - 8f || s.s > camS + FOG_END + 8f) continue;
             float gy = WorldBuilder.terrainH(s.x, s.s);
             float bob = 0.10f * sinf(time * 3.2f + s.phase);
-            setBillboard(s.x + Course.x(s.s), gy + Course.lift(s.s) + s.y + bob, -s.s, 2.3f);
+            setBillboard(s.x + course.x(s.s), gy + course.lift(s.x,s.s) + s.y + bob, -s.s, 2.3f);
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
             GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
             spriteMesh.draw();
@@ -654,7 +714,10 @@ final class GameRenderer {
         GLES20.glUniform1f(uSnowPointScale, pointScale);
         GLES20.glUniform1f(uSnowBox, 50f);
         snowCloud.bindPos(aSnowPos);
-        snowCloud.draw();
+        int scene=course.scene(Course.index(state.distance));
+        float local=state.distance%Course.LENGTH;
+        if((scene!=Course.CAVE && scene!=Course.TUNNEL) || local<23 || local>137)
+            snowCloud.draw();
 
         // ---- 7. Garland lights ----
         GLES20.glUseProgram(progLights);
@@ -672,14 +735,17 @@ final class GameRenderer {
             lightsCloud.draw();
         }
         for (int k = kFirst; k <= kLast; k++) {
-            PointCloud sideLightsCloud = garlands[Course.section(k)];
+            PointCloud sideLightsCloud = garlands[course.id(k)];
+            if(sideLightsCloud==null) continue;
             sideLightsCloud.bindPosColor(aLightsPos, aLightsCol);
             float shift = WorldBuilder.SECTION_LEN * k;
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
             GLES20.glUniformMatrix4fv(uLightsMVP, 1, false, mvp, 0);
+            setCurve(uLightsCurve,k);
             sideLightsCloud.draw();
+            GLES20.glUniform3f(uLightsCurve,0,0,0);
         }
 
         // Clean up state for the next frame.
@@ -691,9 +757,17 @@ final class GameRenderer {
     }
 
     /** Reuse one GPU copy per species, independent of the slope's 16-bit index buffer. */
+    private void setCurve(int location,int k) {
+        if(k<0) GLES20.glUniform3f(location,0,0,0);
+        else {
+            Course.Link part=course.link(k);
+            GLES20.glUniform3f(location,part.along,part.inverse,part.sweep);
+        }
+    }
+
     private void drawCableway(float s, float camS) {
         if (s<camS || s>camS+FOG_END) return;
-        float center = Course.x(s), base = Course.lift(s) - WorldBuilder.SLOPE*s;
+        float center = course.x(s), base = course.lift(s) - WorldBuilder.SLOPE*s;
         Matrix.setIdentityM(model,0);
         Matrix.translateM(model,0,center,base,-s);
         drawLit(cable,model,1,1,1,1);
@@ -708,7 +782,19 @@ final class GameRenderer {
     }
 
     private void drawVillage(int k, float shift, float camS, boolean menu) {
-        WorldBuilder.SideTree[] forest = forests[Course.section(k)];
+        if(course.scene(k)==Course.VILLAGE) {
+            for(int i=0;i<10;i++) {
+                int side=(i%2==0)?1:-1;
+                float x=side*(21+i%3), s=shift+13+i*14;
+                if(s<camS-8 || s>camS+FOG_END) continue;
+                Matrix.setIdentityM(model,0);
+                Matrix.translateM(model,0,x+course.x(s),course.floor(x,s)-.36f,-s);
+                Matrix.rotateM(model,0,-side*24,0,1,0);
+                drawLit(i%3==0?chalet:lodge,model,1.15f,1,.95f,1);
+                shadowContact.addContact(x,-s,6,6);
+            }
+        }
+        WorldBuilder.SideTree[] forest = forests[course.scene(k)];
         for (int i = 0; i < forest.length; i++) {
             WorldBuilder.SideTree tree = forest[i];
             float distance = shift + tree.s - camS;
@@ -716,7 +802,7 @@ final class GameRenderer {
                     || Math.abs(tree.x - camSmoothX) > distance * 1.65f + 14f)) continue;
             if (menu && distance > 10f) continue;
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, tree.x + Course.x(shift+tree.s), tree.baseY + Course.lift(shift+tree.s) - WorldBuilder.SLOPE * shift, -tree.s - shift);
+            Matrix.translateM(model, 0, tree.x + course.x(shift+tree.s), tree.baseY + course.lift(tree.x,shift+tree.s) - WorldBuilder.SLOPE * shift, -tree.s - shift);
             Matrix.rotateM(model, 0, i * 137.5f, 0, 1, 0);
             boolean narrow = tree.widthK < 0.266f;
             float scale = tree.h / 9f;
@@ -727,12 +813,12 @@ final class GameRenderer {
             drawLit(conifer, model, 1, 1, 1, 1);
         }
         for (int side = -1; side <= 1; side += 2) {
-            if (!Course.lodge(k,side)) continue;
+            if (!Course.lodge(course.scene(k),side)) continue;
             float s = WorldBuilder.chaletS(side) + shift;
             if (menu ? s > camS + 10f : s < camS - 10f || s > camS + FOG_END + 10f) continue;
             float x = side * 22f;
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, x + Course.x(s), WorldBuilder.terrainH(x, s) + Course.lift(s), -s);
+            Matrix.translateM(model, 0, x + course.x(s), course.floor(x,s), -s);
             drawLit(side < 0 ? chalet : lodge, model, 1, 1, 1, 1);
             shadowContact.addContact(x, -s, 5.6f, 6.5f);
         }

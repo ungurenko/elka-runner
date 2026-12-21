@@ -69,17 +69,24 @@ final class GameState {
     private Ramp currentRamp = null;
 
     float carve() {
-        float curvature = (Course.turn(distance+6)-Course.turn(distance-6))/12f;
+        float curvature = (course.turn(distance+6)-course.turn(distance-6))/12f;
         return vx + Math.max(-4f,Math.min(4f,curvature*speed*speed*.38f));
     }
 
     float groundGrade() {
-        return Course.rise(distance) + (currentRamp == null ? -WorldBuilder.SLOPE : CharacterBuilder.grade(distance - currentRamp.s));
+        return course.grade(x,distance) + (currentRamp == null ? 0 : CharacterBuilder.grade(distance - currentRamp.s)+WorldBuilder.SLOPE);
     }
-    private float nextRampS = WorldBuilder.START_S + 30f;
-    private float nextWaveS = WorldBuilder.START_S + 50f;
-    private float nextStarS = WorldBuilder.START_S + 12f;
-    private boolean firstRamp = true;
+    final Course course=new Course();
+    private int nextSection;
+    private float lastJump, freeX, lastWave, lastRamp;
+    private float vertical, momentum;
+    int naturalJumps, branchCount;
+    volatile int signSide, signEasy, signHard, selectedSide;
+    volatile float signProgress;
+    volatile boolean signLarge;
+    volatile float landing;
+    private float steeringIntent;
+
     private final Random rnd = new Random();
     private final Sfx sfx;
     private final Listener listener;
@@ -101,7 +108,9 @@ final class GameState {
         return a;
     }
 
-    void reset() {
+    void reset() { reset(System.nanoTime()); }
+
+    void reset(long seed) {
         x = 0f;
         y = 0f;
         vx = 0f;
@@ -123,32 +132,93 @@ final class GameState {
         ramps.clear();
         starsList.clear();
         currentRamp = null;
-        nextRampS = WorldBuilder.START_S + 30f;
-        nextWaveS = WorldBuilder.START_S + 50f;
-        nextStarS = WorldBuilder.START_S + 12f;
-        firstRamp = true;
-        rnd.setSeed(System.nanoTime());
+        nextSection=naturalJumps=branchCount=signSide=0;
+        lastJump=lastWave=lastRamp=-100;
+        momentum=13;
+        vertical=freeX=steeringIntent=landing=0;
+        course.reset(seed);
+        rnd.setSeed(seed ^ 0x5EED1234L);
+        populate(0);
+        nextSection=1;
     }
+
+    private int chosenSide(Course.Link f) {
+        return x*f.riskSide>1 && steeringIntent!=0 ? f.riskSide : -f.riskSide;
+    }
+
+    private void fork(float steer) {
+        int k=Course.index(distance);
+        Course.Link f=course.link(k);
+        if(f.id<Course.SHORT) {
+            k++;
+            f=course.link(k);
+        }
+        float at=distance-k*Course.LENGTH;
+        if(f.id<Course.SHORT || at < -135 || at > 148) {
+            signSide=0;
+            steeringIntent=0;
+            return;
+        }
+        if(at<Course.DECISION) {
+            if(Math.abs(steer)>.05f) steeringIntent=1;
+            // Gently return an unattended rider to the centre before the splitter.
+            if(steeringIntent==0 && at<-10) {
+                float extent=Math.max(0,14.4f-(at+135)*.14f);
+                x=Math.max(-extent,Math.min(extent,x));
+            }
+            signProgress=(at+135)/155;
+            signLarge=f.id==Course.LONG;
+            signEasy=f.easy/3;
+            signHard=f.hard/3;
+            selectedSide=chosenSide(f);
+            signSide=f.riskSide;
+            return;
+        }
+        signSide=0;
+        if(f.choice==0) {
+            int side=chosenSide(f);
+            course.choose(k,side);
+            branchCount++;
+            // Pull smoothly into the selected lane before the first rock.
+            entryX=x;
+            steeringIntent=0;
+        }
+        float end=f.id==Course.SHORT?112:142;
+        if(at<end) {
+            float u=Math.min(1,(at-Course.DECISION)/37f);
+            float bound=f.choice==f.riskSide ? 5.2f : 7.65f;
+            float edge=entryX*f.choice+(bound-entryX*f.choice)*u*u*(3-2*u);
+            if(x*f.choice<edge) {
+                x=edge*f.choice;
+                if(vx*f.choice<0) vx=0;
+            }
+        }
+    }
+    private float entryX;
 
     void update(float dt, float steer, float impulse, boolean jumpInput) {
         if (gameOver) return;
         runTime += dt;
         invuln = Math.max(0f, invuln - dt);
 
+        float previousX=x;
+        landing=Math.max(0,landing-dt*3.1f);
+        boolean ice=course.scene(Course.index(distance))==Course.LAKE;
+        float acceleration=ice ? 16f : 26f;
         // Lateral steering: held steer plus short tap impulse.
         if (steer != 0f && Math.abs(steer) < 1f) {
             // A sustained partial tilt selects a speed, so small turns stay precise.
             float delta = 9.5f * steer - vx;
-            vx += Math.max(-26f*dt, Math.min(26f*dt, delta));
+            vx += Math.max(-acceleration*dt, Math.min(acceleration*dt, delta));
         } else if (steer != 0f) {
-            vx += steer * 26f * dt;
+            vx += steer * acceleration * dt;
         } else {
-            vx -= vx * Math.min(1f, dt * 5f);
+            vx -= vx * Math.min(1f, dt * (ice ? 2.45f : 5f));
         }
         if (impulse != 0f) vx += impulse * 3.2f;
         vx = Math.max(-9.5f, Math.min(9.5f, vx));
         x += vx * dt;
-        float maxX = WorldBuilder.HALF_WIDTH - 0.6f;
+        float maxX = course.width(distance);
         if (x > maxX) {
             x = maxX;
             vx = 0f;
@@ -157,12 +227,19 @@ final class GameState {
             vx = 0f;
         }
 
-        // Forward motion and speed ramp-up.
-        speed = 13f + Math.min(15f, Math.max(0f, distance - WorldBuilder.START_S) * 0.012f);
-        speed *= 1f - .85f * Course.rise(distance);
-        float oldS = distance;
-        distance += speed * dt;
-        score = currentScore();
+        // A bounded cruise speed plus gravity. Retain momentum through bowls and up hills.
+        float oldS=distance;
+        int section=Course.index(oldS);
+        float cruise=14f+Math.min(13f,runTime*.145f);
+        float grade=course.grade(x,distance);
+        if(course.scene(section)==Course.TUNNEL) cruise+=3;
+        float accel=(cruise-speed)*.83f-(grade+WorldBuilder.SLOPE)*27;
+        speed=Math.max(12f,Math.min(32f,speed+dt*Math.max(-9,Math.min(9,accel))));
+        momentum=Math.max(speed,momentum-1.6f*dt);
+        distance+=speed*dt;
+        if(Course.index(distance)!=section) course.prepare(section+1);
+        fork(steer!=0?steer:impulse);
+        score=currentScore();
 
         // Ramp riding and launch.
         if (grounded) {
@@ -187,6 +264,8 @@ final class GameState {
                     && !currentRamp.used) {
                 grounded = false;
                 vy = 9.5f + speed * 0.10f;
+                vertical=vy+speed*grade;
+                lastJump=distance;
                 y = RAMP_H;
                 airTime = 0f;
                 currentRamp.used = true;
@@ -209,10 +288,24 @@ final class GameState {
         // Regular jump from the snow.
         if (jumpInput && grounded) {
             vy = 7.4f;
+            vertical=vy+speed*grade;
+            lastJump=distance;
             grounded = false;
             airTime = 0f;
             currentRamp = null;
             if (sfx != null) sfx.jump();
+        }
+
+        // A convex lip releases the board. The uphill tangent carries into the flight.
+        if(grounded && currentRamp==null && distance-lastJump>35 && momentum>=13
+                && course.scene(section)!=Course.FORK && crest(oldS,distance)) {
+            vy=3.6f+momentum*.11f;
+            vertical=grade*speed+vy;
+            lastJump=distance;
+            naturalJumps++;
+            grounded=false;
+            airTime=0;
+            if(sfx!=null) sfx.jump();
         }
 
         // Flight and landing.
@@ -220,9 +313,12 @@ final class GameState {
             airTime += dt;
             if (trickActive) trickAngle += dt * 13.0f;
             // Preserve vertical momentum when the terrain curves underneath the board.
-            vy -= 21.5f * dt + speed * (Course.rise(distance)-Course.rise(oldS));
-            y += vy * dt;
+            float before=y;
+            y+=(vertical-10.75f*dt)*dt+course.floor(previousX,oldS)-course.floor(x,distance);
+            vertical-=21.5f*dt;
+            vy=dt>0 ? (y-before)/dt : vy;
             if (y <= 0f && vy <= 0f) {
+                landing=Math.min(1,-vy/12);
                 y = 0f;
                 vy = 0f;
                 grounded = true;
@@ -271,13 +367,16 @@ final class GameState {
                 if (sfx != null) sfx.star();
                 if (listener != null) listener.onStar();
             }
-            if (s.taken || s.s < distance - 15f) starsList.remove(i);
+            // Retire missed stars at the end of the pickup window, before they cross the camera.
+            if (s.taken || s.s < distance - 1.9f) starsList.remove(i);
         }
 
         // Spawn ahead and clean up old ramps.
-        while (nextRampS < distance + 170f) spawnRamp();
-        while (nextWaveS < distance + 170f) spawnWave();
-        while (nextStarS < distance + 170f) spawnStarLine();
+        while(nextSection*Course.LENGTH<distance+172) {
+            Course.Link prev=course.link(nextSection-1);
+            if(prev.id==Course.LONG && prev.choice==0) break;
+            populate(nextSection++);
+        }
         for (int i = ramps.size() - 1; i >= 0; i--) {
             if (ramps.get(i).s < distance - 20f) ramps.remove(i);
         }
@@ -299,118 +398,113 @@ final class GameState {
         }
     }
 
-    private void spawnRamp() {
-        float rx = firstRamp ? 0f : -10.5f + rnd.nextFloat() * 21f;
-        firstRamp = false;
-        Ramp r = new Ramp();
-        r.x = rx;
-        r.s = nextRampS;
-        r.used = false;
+    private boolean crest(float from,float to) {
+        return course.grade(0,from)>0 && course.grade(0,to)<=0
+                && course.grade(0,to+9)<-.09f;
+    }
+
+    private void star(float sx,float s,float height) {
+        StarItem item=new StarItem();
+        item.x=sx;
+        item.s=s;
+        item.y=height;
+        item.phase=1.2f*s;
+        starsList.add(item);
+    }
+
+    private void ramp(float rx,float s,float pace) {
+        Ramp r=new Ramp();
+        r.x=rx;
+        r.s=lastRamp=s;
         ramps.add(r);
-        // A star line can extend beyond the ramp generation horizon.
-        for (StarItem star : starsList) clearDeck(star, r);
-        // Arc of five bonus stars over the landing zone.
-        for (int i = 0; i < 5; i++) {
-            StarItem st = new StarItem();
-            st.s = r.s + RAMP_LEN * 0.5f + 2.5f + i * 2.6f;
-            st.x = r.x;
-            st.y = 1.5f + 2.4f * (float) Math.sin(Math.PI * (i + 0.5) / 5.0);
-            st.phase = i * 0.8f;
-            st.taken = false;
-            starsList.add(st);
+        float lip=s+RAMP_LEN*.5f;
+        float vertical=9.5f+.1f*pace+pace*course.grade(rx,lip);
+        for(int i=1;i<=5;i++) {
+            float t=i*.17f;
+            float ds=pace*t;
+            float h=RAMP_H+t*(vertical-10.75f*t)+course.floor(rx,lip)-course.floor(rx,lip+ds);
+            star(rx,lip+ds,Math.max(1,h+.7f));
         }
-        nextRampS += 55f + rnd.nextFloat() * 45f;
     }
 
-    private void spawnWave() {
-        // Keep obstacle waves clear of ramps (ramp footprint plus landing arc).
-        for (int i = 0; i < ramps.size(); i++) {
-            if (Math.abs(nextWaveS - ramps.get(i).s) < 16f) {
-                nextWaveS += 18f;
-                return;
-            }
+    // Leave room for the longest landing, including crests in the preceding section.
+    private boolean clear(float s,float behind,float ahead) {
+        if(s>=lastRamp-behind && s<=lastRamp+ahead) return false;
+        for(int i=-(int)behind;i<=ahead;i+=2) {
+            if(crest(s+i,s+i+2)) return false;
         }
-        // Free corridor centred at freeX; obstacles only in the side zones.
-        float freeX = -9.5f + rnd.nextFloat() * 19f;
-        float leftLo = -13f, leftHi = freeX - 2.9f;
-        float rightLo = freeX + 2.9f, rightHi = 13f;
-        int leftCap = (leftHi - leftLo) >= 3f ? 2 : 1;
-        int rightCap = (rightHi - rightLo) >= 3f ? 2 : 1;
-        int total = 1 + rnd.nextInt(3);
-        int leftCount = 0, rightCount = 0;
-        for (int i = 0; i < total; i++) {
-            boolean placeLeft;
-            if (leftCount >= leftCap) placeLeft = false;
-            else if (rightCount >= rightCap) placeLeft = true;
-            else placeLeft = rnd.nextBoolean();
-            if (placeLeft) leftCount++;
-            else rightCount++;
-        }
-        spawnZone(leftLo, leftHi, leftCount, freeX);
-        spawnZone(rightLo, rightHi, rightCount, freeX);
-        nextWaveS += Math.max(16f, speed * (0.9f + rnd.nextFloat() * 0.4f));
+        return true;
     }
 
-    private void spawnZone(float lo, float hi, int count, float freeX) {
-        if (count <= 0) return;
-        if (count == 1) {
-            spawnObstacle(lo + rnd.nextFloat() * (hi - lo), freeX);
+    private void populate(int k) {
+        float start=k*Course.LENGTH;
+        Course.Link l=course.link(k);
+        float pace=Math.min(28,14+start*.007f);
+        if(l.id>=Course.SHORT) {
+            for(int i=0;i<5;i++) star(-8*l.riskSide,start+57+i*9,1.1f);
+            for(int i=0;i<10;i++) star(8*l.riskSide,start+48+i*3.2f,1.1f);
+            ramp(8*l.riskSide,start+85,pace);
+            obstacle(12.1f*l.riskSide,start+73);
+            obstacle(5.3f*l.riskSide,start+73);
+            freeX=0;
+            lastWave=start+73;
             return;
         }
-        // Two obstacles at least 3 m apart inside the zone.
-        float span = Math.max(0f, hi - lo - 3f);
-        float x0 = lo + rnd.nextFloat() * span;
-        float x1 = x0 + 3f + rnd.nextFloat() * Math.max(0f, hi - x0 - 3f);
-        spawnObstacle(x0, freeX);
-        spawnObstacle(x1, freeX);
-    }
-
-    private void spawnObstacle(float ox, float freeX) {
-        if (Math.abs(ox - freeX) < 2.9f) {
-            ox = freeX + (ox < freeX ? -2.9f : 2.9f);
+        boolean approach=course.id(k+1)>=Course.SHORT;
+        boolean afterGate=k>0 && course.id(k-1)>=Course.SHORT;
+        float rx=(rnd.nextFloat()-.5f)*14;
+        if(k==0) ramp(0,42,15);
+        else if(!approach && k%2!=0 && clear(start+55,45,46))
+            ramp(rx,start+55,pace);
+        // A bounded moving gap: even on ice the next centre is reachable.
+        float spacing=k<3 ? 44 : l.premium ? 31 : k<18 ? 39 : 35;
+        for(float s=start+(afterGate?54:24);s<start+(approach?30:148);s+=spacing) {
+            if(k==0 && s<100 || s-lastWave<spacing || !clear(s,61,19)
+                    || s<lastRamp+65 || !visible(s)) continue;
+            float reach=k<4?1.7f:6;
+            freeX=Math.max(-reach,Math.min(reach,freeX+7*rnd.nextFloat()-3.5f));
+            float edge=course.width(s)-1;
+            float gap=l.premium?2.75f:3.25f;
+            float left=freeX-gap, right=freeX+gap;
+            if(left>=-edge) obstacle(left,s);
+            if(right<=edge) obstacle(right,s);
+            if(k>2 && (l.premium || rnd.nextBoolean()))
+                obstacle(freeX>0 ? -edge : edge,s);
+            lastWave=s;
         }
-        if (ox < -13f) ox = -13f;
-        if (ox > 13f) ox = 13f;
-        Obstacle ob = new Obstacle();
-        ob.x = ox;
-        ob.s = nextWaveS;
-        ob.type = rnd.nextInt(4);
-        ob.scale = 0.92f + rnd.nextFloat() * 0.16f;
-        ob.yaw = rnd.nextFloat() * 360f;
-        ob.crossed = false;
-        obstacles.add(ob);
-    }
-
-    private static void clearDeck(StarItem star, Ramp ramp) {
-        float z = star.s - ramp.s;
-        if (Math.abs(star.x-ramp.x) <= RAMP_W*.5f+.65f && Math.abs(z) <= RAMP_LEN*.5f+.55f) {
-            star.y = Math.max(star.y, CharacterBuilder.lift(z)+1.1f);
-        }
-    }
-
-    private void spawnStarLine() {
-        float sx = -10f + rnd.nextFloat() * 20f;
-        int count = 5 + rnd.nextInt(2);
-        for (int i = 0; i < count; i++) {
-            float ss = nextStarS + i * 2.6f;
-            boolean blocked = false;
-            for (int j = 0; j < obstacles.size(); j++) {
-                Obstacle ob = obstacles.get(j);
-                if (Math.abs(ss - ob.s) < 3f && Math.abs(sx - ob.x) < 2f) {
-                    blocked = true;
-                    break;
-                }
+        for(int line=0;line<(l.premium?4:3);line++) {
+            float sx=k==0 && line==0?0:(rnd.nextFloat()-.5f)*15;
+            float first=start+22+line*(l.premium?35:48);
+            int count=l.premium?7:5;
+            for(int i=0;i<count;i++) {
+                float s=first+i*3;
+                if(Math.abs(s-lastRamp)<5 || (s>lastRamp && s-lastRamp<37)) continue;
+                boolean blocked=false;
+                for(Obstacle ob:obstacles) if(Math.abs(ob.s-s)<3 && Math.abs(ob.x-sx)<2) blocked=true;
+                if(!blocked) star(sx,s,1.1f);
             }
-            if (blocked) continue;
-            StarItem st = new StarItem();
-            st.x = sx;
-            st.s = ss;
-            st.y = 1.1f;
-            for (Ramp ramp : ramps) clearDeck(st, ramp);
-            st.phase = i * 0.8f;
-            st.taken = false;
-            starsList.add(st);
         }
-        nextStarS += 30f + rnd.nextFloat() * 35f;
+    }
+
+    private boolean visible(float s) {
+        // Check a conservative sight line from the chase camera, not just row spacing.
+        for(int side=-1;side<=1;side++) {
+            float x=side*8f;
+            float from=s-50, eye=course.floor(x,from)+3.1f;
+            float top=course.floor(x,s)+.85f;
+            for(int d=4;d<50;d+=3)
+                if(course.floor(x,from+d)>eye+(top-eye)*d/50f) return false;
+        }
+        return true;
+    }
+
+    private void obstacle(float ox,float s) {
+        Obstacle ob=new Obstacle();
+        ob.x=ox;
+        ob.s=s;
+        ob.type=rnd.nextInt(4);
+        ob.scale=.92f+rnd.nextFloat()*.16f;
+        ob.yaw=rnd.nextFloat()*360;
+        obstacles.add(ob);
     }
 }

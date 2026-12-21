@@ -25,7 +25,16 @@ final class Shaders {
             "  return clamp(c, 0.0, 1.0);\n" +
             "}\n";
 
-    static final String WORLD_VS =
+    // Same quartic as Course.Link.displacement, including a flat tangent at both ends.
+    private static final String CURVE =
+            "uniform vec3 uCurve;\n" +
+            "float bend(float z) {\n" +
+            "  float t=clamp((uCurve.x-z)*uCurve.y,0.,1.);\n" +
+            "  float a=4.*t*(1.-t);\n" +
+            "  return uCurve.z*a*a;\n" +
+            "}\n";
+
+    static final String WORLD_VS = CURVE +
             "uniform mat4 uMVP;\n" +
             "uniform mat4 uModel;\n" +
             "uniform vec3 uCamPos;\n" +
@@ -49,8 +58,11 @@ final class Shaders {
             "varying float vGloss;\n" +
             "void main() {\n" +
             "  vec4 wp = uModel * vec4(aPos, 1.0);\n" +
+            "  wp.x += bend(aPos.z);\n" +
             "  vWorld = wp.xyz;\n" +
             "  vec3 n = normalize(mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * aNormal);\n" +
+            "  n.z += n.x * .5 * (bend(aPos.z-1.) - bend(aPos.z+1.));\n" +
+            "  n = normalize(n);\n" +
             "  vNormal = n;\n" +
             "  vec3 L = uLightDir;\n" +
             "  float ndl = max(dot(n, L), 0.0);\n" +
@@ -96,7 +108,7 @@ final class Shaders {
             "  vec3 V = normalize(uCamPos - vWorld);\n" +
             "  vec3 L = uLightDir;\n" +
             "  vec3 base = vBase * uTint.rgb;\n" +
-            "  float gloss = clamp((vGloss < -1.0 ? .18 : abs(vGloss)) * uTint.a, 0.0, 1.0);\n" +
+            "  float gloss = clamp((vGloss < -1.0 ? .18 : abs(vGloss)) * abs(uTint.a), 0.0, 1.0);\n" +
             "  float avg = dot(base, vec3(0.3333));\n" +
             "  float mn = min(base.r, min(base.g, base.b));\n" +
             "  float mx = max(base.r, max(base.g, base.b));\n" +
@@ -167,6 +179,16 @@ final class Shaders {
             "  vec3 rimCol = uRimColor * rimWarm * 0.85 + vec3(0.38, 0.52, 0.92) * rimCool * 0.35;\n" +
             "  col += rimCol * (0.46 + 0.56 * gloss) * (1.0 - 0.62 * snow);\n" +
             "  if (vGloss > 0.995) col = base * vec3(3.2, 1.95, 0.72) + vec3(0.55,0.25,0.06)*s32;\n" +
+            "  if (uTint.a < 0.0 && vGloss < -1.0) {\n" +
+            "    float ice = smoothstep(.18,.56,base.b-base.r);\n" +
+            "    vec2 uv = vWorld.xz*.119 + det.gb*.04;\n" +
+            "    float rift = abs(fract(uv.x+.39*uv.y+.23*abs(fract(uv.y*.8)-.5))-.5);\n" +
+            "    float split = abs(fract(uv.y-.64*uv.x+.18*abs(fract(uv.x)-.5))-.5);\n" +
+            "    float lines = (1.-smoothstep(.001,.008,min(rift,split))) * smoothstep(.42,.64,sd.r);\n" +
+            "    vec3 lake = mix(vec3(.048,.22,.46),vec3(.39,.92,1.3),fres+.23*det.r);\n" +
+            "    lake += vec3(.38,.78,1.)*lines + vec3(1.,.51,.29)*sheen;\n" +
+            "    col = mix(col,lake,ice*.88);\n" +
+            "  }\n" +
             "  col = mix(col, vFogColor, vFog);\n" +
             "  float scatter = max(0.0, dot(-V,L));\n" +
             "  scatter *= scatter; scatter *= scatter; scatter *= scatter;\n" +
@@ -468,7 +490,7 @@ final class Shaders {
             "  gl_FragColor = vec4(1.0, 1.0, 1.0, a * vAlpha);\n" +
             "}\n";
 
-    static final String LIGHTS_VS =
+    static final String LIGHTS_VS = CURVE +
             "uniform mat4 uMVP;\n" +
             "uniform float uTime;\n" +
             "uniform float uPointScale;\n" +
@@ -476,7 +498,7 @@ final class Shaders {
             "attribute vec4 aColor;\n" +
             "varying vec4 vColor;\n" +
             "void main() {\n" +
-            "  vec4 p = uMVP * vec4(aPos, 1.0);\n" +
+            "  vec4 p = uMVP * vec4(aPos.x+bend(aPos.z),aPos.yz,1.0);\n" +
             "  gl_Position = p;\n" +
             "  float tw = 0.62 + 0.38 * sin(uTime * 2.4 + aColor.a * 6.2831);\n" +
             "  vColor = vec4(aColor.rgb * (0.65 + 0.85 * tw), 1.0 - smoothstep(48.0,125.0,p.w));\n" +

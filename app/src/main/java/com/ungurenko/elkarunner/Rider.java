@@ -50,7 +50,12 @@ final class Rider {
         float sway = (float) Math.sin(time * (menu ? 2f : 4.4f));
         // The knees share a lateral axis. Rotate the shins about the ankles, then
         // counter-rotate the thighs about the knees, carrying the hips with them.
-        float bend = 1.6f + 1.5f*sway + 9f*Math.abs(turn) + 10f*tuck + 4f*air + 18f*compression;
+        float flex=0;
+        if(!menu && state.grounded) {
+            float s=state.distance;
+            flex=Math.min(7,22*Math.max(0,state.course.rise(s+4)-state.course.rise(s-4)));
+        }
+        float bend = flex + 1.6f + 1.5f*sway + 9f*Math.abs(turn) + 10f*tuck + 4f*air + 18f*compression;
         rotate(SHINS, BOOTS, 0, 0, -bend);
         rotate(THIGHS, SHINS, 0, 0, 2f*bend);
         rotate(BODY, THIGHS, 2f*sway + 12f*tuck, 13f*turn, 10f*turn - 1.28f*bend - 10f*tuck);

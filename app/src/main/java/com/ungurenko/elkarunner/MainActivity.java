@@ -31,6 +31,7 @@ public class MainActivity extends Activity implements GameState.Listener {
         public void run() {
             if (mode != M_PLAY) return;
             hud.updateHud(state.score, state.stars, state.lives);
+            hud.showFork(state);
             handler.postDelayed(this, 100);
         }
     };
@@ -100,8 +101,7 @@ public class MainActivity extends Activity implements GameState.Listener {
     private void startGame() {
         handler.removeCallbacks(ticker);
         gameView.releaseAll();
-        state.reset();
-        gameView.setMode(GameView.MODE_PLAYING);
+        gameView.resetTo(GameView.MODE_PLAYING);
         mode = M_PLAY;
         hud.showPlaying();
         sfx.setMusicVolume(0.55f);
@@ -132,8 +132,7 @@ public class MainActivity extends Activity implements GameState.Listener {
     private void goMenu() {
         handler.removeCallbacks(ticker);
         gameView.releaseAll();
-        state.reset();
-        gameView.setMode(GameView.MODE_MENU);
+        gameView.resetTo(GameView.MODE_MENU);
         mode = M_MENU;
         hud.showMenu(best);
         sfx.setMusicVolume(0.55f);

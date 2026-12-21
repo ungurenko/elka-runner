@@ -6,7 +6,7 @@ import java.util.Random;
 final class WorldBuilder {
     static final float SLOPE = 0.16f;
     static final float HALF_WIDTH = 15f;
-    static final float SECTION_LEN = 160f;
+    static final float SECTION_LEN = Course.LENGTH;
     static final float START_S = 12f;
     static final float TREE_X = 0f, TREE_S = 0f;
     static final float STAR_Y = 13.7f;
@@ -213,6 +213,11 @@ final class WorldBuilder {
                     hx -= (ravine(x+e,s)-ravine(x-e,s))/(2*e);
                     hs -= (ravine(x,s+e)-ravine(x,s-e))/(2*e);
                 }
+                if(section==Course.RIDGE) {
+                    float edge=smoothstep(11,26,Math.abs(x))*Course.blend(s);
+                    y-=edge*46;
+                    hx-=Math.signum(x)*edge*(1-edge)*12;
+                }
                 float nx = -hx, ny = 1f, nz = hs;
                 float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
                 nx /= nl; ny /= nl; nz /= nl;
@@ -255,6 +260,16 @@ final class WorldBuilder {
                 col[0] *= 1f - shade * 0.37f;
                 col[1] *= 1f - shade * 0.27f;
                 col[2] *= 1f - shade * 0.07f;
+                if(section==Course.LAKE) {
+                    float frost=Course.blend(s)*(1-smoothstep(12,18,Math.abs(x)));
+                    col[0]*=1-.69f*frost;
+                    col[1]*=1-.22f*frost;
+                }
+                if(section==Course.CAVE || section==Course.TUNNEL) {
+                    float dark=Course.blend(s)*.58f;
+                    col[0]*=1-dark;
+                    col[1]*=1-dark*.64f;
+                }
                 b.vertex(x, y, -s, nx, ny, nz, col[0], col[1], col[2], 1f);
             }
         }
@@ -273,7 +288,9 @@ final class WorldBuilder {
             for (int k = 0; k < 3; k++) fence(b, side, 11 + 50*k + (side > 0 ? 12 : 0));
         }
         // Clusters sit outside the steering envelope, with openings at both lodges.
+        Landmarks.add(b,section);
         Random rnd = new Random(37+section);
+        if(section!=Course.RIDGE && section!=Course.CAVE && section!=Course.TUNNEL)
         for (int side : new int[]{-1,1}) {
             for (int i=0;i<8;i++) {
                 float s = 9+i*20+side*3;
@@ -409,7 +426,13 @@ final class WorldBuilder {
 
     static SideTree[] sideTrees(int section) {
         Random rnd = new Random(23+section);
-        SideTree[] trees = new SideTree[section==2 ? 52 : 124];
+        int count=switch(section) {
+            case Course.RIDGE -> 0;
+            case Course.CAVE, Course.TUNNEL -> 12;
+            case Course.GORGE, Course.VILLAGE, Course.LAKE -> 52;
+            default -> 124;
+        };
+        SideTree[] trees = new SideTree[count];
         for (int i = 0; i < trees.length; i++) {
             SideTree t = new SideTree();
             boolean left = (i % 2) == 0;
@@ -440,6 +463,9 @@ final class WorldBuilder {
             }
             if (section==Cableway.SECTION && Math.abs(t.s-Cableway.CROSSING)<9)
                 t.s = Cableway.CROSSING - 10 - rnd.nextFloat()*12;
+            if(section==Course.CAVE || section==Course.TUNNEL)
+                t.s = i<6 ? 5+i*2 : 144+(i-6)*2;
+            if(section==Course.VILLAGE) t.x+=Math.signum(t.x)*16;
             t.baseY = terrainH(t.x, t.s) - .25f - (section==1 ? ravine(t.x,t.s) : 0);
             trees[i] = t;
         }
@@ -482,8 +508,8 @@ final class WorldBuilder {
                 float y = t.baseY + t.h * (0.26f + 0.62f * u);
                 float rr = t.h * t.radialScale() * (t.widthK < 0.266f ? 0.225f : 0.296f) * (0.76f - 0.62f * u);
                 float a = u * 4.0f * (float) (Math.PI * 2) + i * 1.3f;
-                pos[k * 3] = t.x + Course.x(section*SECTION_LEN+t.s) + rr * (float) Math.cos(a);
-                pos[k * 3 + 1] = y + Course.lift(section*SECTION_LEN+t.s);
+                pos[k * 3] = t.x + Course.line(section,t.s) + rr * (float) Math.cos(a);
+                pos[k * 3 + 1] = y + Course.offset(section,t.x,t.s);
                 pos[k * 3 + 2] = -t.s + rr * (float) Math.sin(a);
                 float[] c = LIGHT_PALETTE[(k + i) % LIGHT_PALETTE.length];
                 col[k * 4] = c[0]; col[k * 4 + 1] = c[1]; col[k * 4 + 2] = c[2];

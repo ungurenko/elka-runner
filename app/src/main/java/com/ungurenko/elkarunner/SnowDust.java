@@ -30,7 +30,10 @@ final class SnowDust {
     private float lastS = 0f;
     private boolean hasLast = false;
 
-    SnowDust() {
+    private final Course course;
+
+    SnowDust(Course course) {
+        this.course=course;
         buf = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     }
 
@@ -177,7 +180,7 @@ final class SnowDust {
             float u = age[i] / life[i];
             float a = alpha0[i] * (1f - u * u);
             float sz = size0[i] + (size1[i] - size0[i]) * (float) Math.sqrt(u);
-            data[n++] = px[i] + Course.x(-pz[i]); data[n++] = py[i] + Course.lift(-pz[i]); data[n++] = pz[i];
+            data[n++] = px[i] + course.x(-pz[i]); data[n++] = py[i] + course.lift(px[i],-pz[i]); data[n++] = pz[i];
             data[n++] = sz; data[n++] = a;
         }
         if (!allocated) {

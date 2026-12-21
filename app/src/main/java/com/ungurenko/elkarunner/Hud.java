@@ -28,6 +28,8 @@ final class Hud {
     private final float density;
 
     private LinearLayout hudBar;
+    private final TextView[] signs=new TextView[2];
+    private LinearLayout fork;
     private TextView scoreValue, starsValue, hintView;
     private final View[] hearts = new View[3];
     private View flashView;
@@ -56,6 +58,19 @@ final class Hud {
 
         buildHud();
         buildHint();
+        fork=new LinearLayout(ctx);
+        fork.setOrientation(LinearLayout.HORIZONTAL);
+        fork.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams flp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        flp.topMargin=dp(68);
+        for(int i=0;i<2;i++) {
+            signs[i]=makeText("",17,WHITE,"sans-serif-medium",.01f,Gravity.CENTER);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(215),dp(58));
+            lp.setMargins(dp(4),0,dp(4),0);
+            fork.addView(signs[i],lp);
+        }
+        fork.setVisibility(View.GONE);
+        root.addView(fork,flp);
 
         // ---------- Menu screen ----------
         LinearLayout menuCard = makeCard(350);
@@ -85,7 +100,7 @@ final class Hud {
         // ---------- How to play ----------
         LinearLayout howCard = makeCard(550);
         howCard.addView(makeText("Как играть", 32, WHITE, "sans-serif-black", 0f, Gravity.CENTER));
-        howCard.addView(makeText("Собирай звёзды и объезжай препятствия.\nУ тебя три жизни.", 17,
+        howCard.addView(makeText("На гребне доска взлетает сама. На развилке выбери путь.\nЗелёный проще, красный даёт больше звёзд.", 17,
                 MUTED, "sans-serif", 0f, Gravity.CENTER), buttonLp(dp(12)));
         controls[0] = control(howCard, "←   →", "Удерживай для поворота");
         controls[1] = control(howCard, "OK", "Прыжок");
@@ -371,7 +386,40 @@ final class Hud {
         return sb.toString();
     }
 
+    void showFork(GameState state) {
+        int side=state.signSide;
+        if(side==0) {
+            fork.setVisibility(View.GONE);
+            return;
+        }
+        if(fork.getVisibility()!=View.VISIBLE) {
+            for(int i=0;i<2;i++) {
+                boolean hard=(i==0?-1:1)==side;
+                String name=state.signLarge?Course.NAMES[hard?state.signHard:state.signEasy]
+                        :(hard?"Трамплин":"Объезд");
+                signs[i].setText((i==0?"←   ":"")+name+(i==1?"   →":"")
+                        +"\n"+(hard?"Сложно   ★★★":"Легко   ★"));
+                GradientDrawable bg=new GradientDrawable();
+                bg.setColor(hard?0xF5A62835:0xF5066353);
+                bg.setCornerRadius(dp(8));
+                bg.setStroke(dp(1.5f),WHITE);
+                signs[i].setBackground(bg);
+            }
+            fork.setVisibility(View.VISIBLE);
+        }
+        for(int i=0;i<2;i++) {
+            boolean active=state.selectedSide==(i==0?-1:1);
+            signs[i].setAlpha(active?1f:.79f);
+            signs[i].setScaleX(active?1f:.94f);
+            signs[i].setScaleY(active?1f:.94f);
+            GradientDrawable bg=(GradientDrawable)signs[i].getBackground();
+            bg.setStroke(dp(active?2.5f:1),active?GOLD:WHITE);
+        }
+        fork.setAlpha(Math.min(1,.7f+state.signProgress*3));
+    }
+
     void hideAllOverlays() {
+        fork.setVisibility(View.GONE);
         updateOverlay.setVisibility(View.GONE);
         menuOverlay.setVisibility(View.GONE);
         howOverlay.setVisibility(View.GONE);
@@ -424,6 +472,7 @@ final class Hud {
     }
 
     void showPause() {
+        fork.setVisibility(View.GONE);
         hintView.setVisibility(View.GONE);
         pauseOverlay.setVisibility(View.VISIBLE);
         focus(btnResume);
