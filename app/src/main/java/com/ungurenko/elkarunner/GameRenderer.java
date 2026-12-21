@@ -52,7 +52,8 @@ final class GameRenderer {
     private final Context ctx;
     private final GameState state;
 
-    private int width, height;
+    private int width, height, surfaceWidth, surfaceHeight;
+    private SceneBuffer sceneBuffer;
     private float pointScale = 650f;
 
     // Programs and locations.
@@ -108,6 +109,7 @@ final class GameRenderer {
     }
 
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        sceneBuffer = new SceneBuffer();
         initPrograms();
 
         for (int i=0;i<4;i++) markers[i]=new Mesh(Landmarks.marker(i>=2,(i&1)==0?-1:1));
@@ -169,12 +171,42 @@ final class GameRenderer {
     }
 
     public void onSurfaceChanged(GL10 gl, int w, int h) {
-        width = w;
-        height = h;
+        surfaceWidth = w;
+        surfaceHeight = h;
+        width = height = 0;
         GLES20.glViewport(0, 0, w, h);
-        float aspect = w / (float) Math.max(1, h);
-        Matrix.perspectiveM(proj, 0, FOV_Y, aspect, 0.4f, 480f);
-        pointScale = h * 0.5f / (float) Math.tan(Math.toRadians(FOV_Y * 0.5f));
+        Log.i(TAG, "Surface " + w + "x" + h);
+    }
+
+    String renderSize() {
+        return width + "x" + height + " surface=" + surfaceWidth + "x" + surfaceHeight;
+    }
+
+    private void beginScene(float scale) {
+        int w = Math.round(1280 * scale), h = Math.round(720 * scale);
+        sceneBuffer.resize(w, h, surfaceWidth, surfaceHeight);
+        width = sceneBuffer.texture() == 0 ? surfaceWidth : w;
+        height = sceneBuffer.texture() == 0 ? surfaceHeight : h;
+        pointScale = height * 0.5f / (float) Math.tan(Math.toRadians(FOV_Y * 0.5f));
+        sceneBuffer.begin();
+    }
+
+    private void presentScene() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight);
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glUseProgram(progTex);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneBuffer.texture());
+        GLES20.glUniform1i(uTexSampler, 0);
+        GLES20.glUniform1f(uTexGrade, 0f);
+        GLES20.glUniform4f(uTexTint, 1f, 1f, 1f, 1f);
+        Matrix.setIdentityM(mvp, 0);
+        Matrix.scaleM(mvp, 0, 2f, 2f, 1f);
+        GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
+        spriteMesh.bind(aTexPos, aTexUV);
+        spriteMesh.draw();
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
     }
 
     private float[] makeSnowSeeds(int n) {
@@ -339,7 +371,8 @@ final class GameRenderer {
 
     // ---------------------------------------------------------------- draw
 
-    void draw(float time, float dt, int mode) {
+    void draw(float time, float dt, int mode, float scale) {
+        beginScene(scale);
         updateCamera(dt, mode);
         if (mode == MODE_PLAYING) {
             snowTrail.update(state.x, state.distance, state.grounded && state.y <= 0.04f);
@@ -751,6 +784,7 @@ final class GameRenderer {
         // Clean up state for the next frame.
         GLES20.glDepthMask(true);
         GLES20.glDisable(GLES20.GL_BLEND);
+        if (sceneBuffer.texture() != 0) presentScene();
         for (int i = 0; i < 4; i++) GLES20.glDisableVertexAttribArray(i);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);

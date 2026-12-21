@@ -1,9 +1,8 @@
 package com.ungurenko.elkarunner;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.opengl.GLSurfaceView;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 
 import javax.microedition.khronos.egl.EGLConfig;
@@ -24,11 +23,13 @@ public class GameView extends GLSurfaceView {
     private long perfStartNs = 0L;
     private int perfFrames = 0;
     private int lastPerfMode = -1;
-    private int upWindows = 0;
+    private long startedNs;
     private long scaleChangedNs = 0L;
-    private float requestedScale;
-    private float maxScale;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final SharedPreferences prefs;
+    private final String scaleKey;
+    private final float maxScale;
+    private float requestedScale, savedScale;
+    private int stableWindows, fastWindows;
 
     GameView(Context ctx, GameState state, Sfx sfx) {
         super(ctx);
@@ -36,6 +37,12 @@ public class GameView extends GLSurfaceView {
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         setPreserveEGLContextOnPause(true);
+        int displayHeight = getResources().getDisplayMetrics().heightPixels;
+        maxScale = Math.min(1.5f, displayHeight / 720f);
+        prefs = ctx.getSharedPreferences("elka", Context.MODE_PRIVATE);
+        scaleKey = "renderScale_v1_" + displayHeight;
+        savedScale = requestedScale = Math.min(maxScale, Math.max(0.7f, prefs.getFloat(scaleKey, maxScale)));
+        getHolder().setFixedSize(Math.round(1280 * requestedScale), Math.round(720 * requestedScale));
         renderer = new GameRenderer(ctx.getApplicationContext(), state);
         setRenderer(new Renderer() {
             @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) { renderer.onSurfaceCreated(gl, config); }
@@ -43,11 +50,37 @@ public class GameView extends GLSurfaceView {
             @Override public void onDrawFrame(GL10 gl) { GameView.this.onDrawFrame(gl); }
         });
         setRenderMode(RENDERMODE_CONTINUOUSLY);
-        // Keep the existing 720p scale steps and lower limit on budget TVs.
-        requestedScale = maxScale = Math.min(1.5f, getResources().getDisplayMetrics().heightPixels / 720f);
-        getHolder().setFixedSize(Math.round(1280 * requestedScale), Math.round(720 * requestedScale));
         setFocusable(false);
         setFocusableInTouchMode(false);
+    }
+
+    private void saveScale(float scale) {
+        if (savedScale == scale) return;
+        savedScale = scale;
+        prefs.edit().putFloat(scaleKey, scale).apply();
+    }
+
+    private void samplePerformance(float fps, long now) {
+        // Simulation time is clamped on slow devices. Warm up in real seconds.
+        if (now - startedNs < 5_000_000_000L || now - scaleChangedNs < 2_500_000_000L) return;
+        if (fps < 44f && requestedScale > 0.71f) {
+            if (requestedScale > 1f) {
+                requestedScale = fps < 25f ? 1f : Math.max(1f, requestedScale - 0.25f);
+            } else {
+                requestedScale = requestedScale <= 0.86f || fps < 25f ? 0.70f : 0.86f;
+            }
+            scaleChangedNs = now;
+            stableWindows = fastWindows = 0;
+            return;
+        }
+        // Only learn from sustained gameplay. Probe a higher quality on the next launch.
+        if (mode != MODE_PLAYING) return;
+        fastWindows = fps >= 57f ? fastWindows + 1 : 0;
+        if (++stableWindows == 3) saveScale(requestedScale);
+        if (fastWindows == 10 && requestedScale < maxScale) {
+            float higher = requestedScale < 0.85f ? 0.86f : requestedScale < 1f ? 1f : requestedScale + 0.25f;
+            saveScale(Math.min(maxScale, higher));
+        }
     }
 
     void resetTo(int newMode) {
@@ -79,7 +112,8 @@ public class GameView extends GLSurfaceView {
 
     void onDrawFrame(GL10 unused) {
         long now = System.nanoTime();
-        if (lastNs == 0L) { lastNs = now; perfStartNs = now; }
+        if (lastNs == 0L) { lastNs = now; startedNs = now; perfStartNs = now; }
+        boolean resumed = now - lastNs > 1_000_000_000L;
         float dt = (now - lastNs) / 1e9f;
         lastNs = now;
         if (dt > 0.05f) dt = 0.05f;
@@ -87,11 +121,11 @@ public class GameView extends GLSurfaceView {
         timeSec += dt;
 
         int m = mode;
-        if (m != lastPerfMode) {
+        if (m != lastPerfMode || resumed) {
+            stableWindows = fastWindows = 0;
             lastPerfMode = m;
             perfStartNs = now;
             perfFrames = 0;
-            upWindows = 0;
         }
         if (m == MODE_PLAYING) {
             float steer = (rightHeld ? 1f : 0f) - (leftHeld ? 1f : 0f);
@@ -107,38 +141,15 @@ public class GameView extends GLSurfaceView {
             releaseAll();
         }
 
-        renderer.draw(timeSec, dt, mode);
+        renderer.draw(timeSec, dt, mode, requestedScale);
 
         perfFrames++;
         long windowNs = now - perfStartNs;
         if (windowNs >= 2000000000L && perfFrames > 10) {
             float fps = perfFrames * 1e9f / windowNs;
-            int rw = Math.round(1280 * requestedScale), rh = Math.round(720 * requestedScale);
-            Log.i("ElkaPerf", "fps=" + Math.round(fps) + " scale=" + requestedScale + " rsize=" + rw + "x" + rh
-                    + " size=" + getWidth() + "x" + getHeight() + " mode=" + mode);
-            // Ignore the first seconds (shader warm-up) and the window right after a resize.
-            if (timeSec > 5f && now - scaleChangedNs > 2500000000L) {
-                if (fps < 44f && requestedScale > 0.71f) {
-                    requestedScale = requestedScale > 1f ? Math.max(1f, requestedScale - 0.25f)
-                            : Math.max(0.70f, requestedScale - 0.14f);
-                    maxScale = Math.min(maxScale, requestedScale);
-                    upWindows = 0;
-                    scaleChangedNs = now;
-                    final float s = requestedScale;
-                    mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
-                } else if (fps > 58.5f && requestedScale < maxScale) {
-                    upWindows++;
-                    if (upWindows >= 3) {
-                        requestedScale = Math.min(maxScale, requestedScale + 0.07f);
-                        upWindows = 0;
-                        scaleChangedNs = now;
-                        final float s = requestedScale;
-                        mainHandler.post(() -> getHolder().setFixedSize(Math.round(1280 * s), Math.round(720 * s)));
-                    }
-                } else {
-                    upWindows = 0;
-                }
-            }
+            Log.i("ElkaPerf", "fps=" + Math.round(fps) + " scale=" + requestedScale
+                    + " rsize=" + renderer.renderSize() + " mode=" + mode);
+            samplePerformance(fps, now);
             perfFrames = 0;
             perfStartNs = now;
         }
