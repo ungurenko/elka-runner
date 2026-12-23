@@ -10,3 +10,7 @@ local.properties
 # Heavy raw audio masters (the scripts in assets-src/audio regenerate them)
 assets-src/audio/music-loop.wav
 assets-src/audio/music-raw/*.wav
+
+# Local tooling and generated files
+/*.apk
+/.gigatool/

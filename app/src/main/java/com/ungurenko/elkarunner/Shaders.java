@@ -100,6 +100,8 @@ final class Shaders {
             "uniform vec3 uRimColor;\n" +
             "uniform vec4 uTint;\n" +
             "uniform float uTime;\n" +
+            "uniform sampler2D uFacade;\n" +
+            "uniform bool uTextured;\n" +
             "uniform sampler2D uPiste;\n" +
             "uniform sampler2D uSnowTex;\n" +
             LOOK +
@@ -107,6 +109,13 @@ final class Shaders {
             "  vec3 N = normalize(vNormal);\n" +
             "  vec3 V = normalize(uCamPos - vWorld);\n" +
             "  vec3 L = uLightDir;\n" +
+            "  if (uTextured) {\n" +
+            "    vec3 paint = texture2D(uFacade, vBase.xy).rgb;\n" +
+            "    float lamp = smoothstep(.72,.97,paint.r) * smoothstep(.49,.76,paint.g) * (1.-smoothstep(.42,.85,paint.b));\n" +
+            "    vec3 lit = paint * paint * (.46 + .64*vLight) + lamp * paint * vec3(1.3,.74,.15);\n" +
+            "    gl_FragColor = vec4(elkaLook(mix(lit, vFogColor, vFog)), 1.);\n" +
+            "    return;\n" +
+            "  }\n" +
             "  vec3 base = vBase * uTint.rgb;\n" +
             "  float gloss = clamp((vGloss < -1.0 ? .18 : abs(vGloss)) * abs(uTint.a), 0.0, 1.0);\n" +
             "  float avg = dot(base, vec3(0.3333));\n" +

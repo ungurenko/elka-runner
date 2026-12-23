@@ -9,6 +9,7 @@ final class WorldBuilder {
     static final float SECTION_LEN = Course.LENGTH;
     static final float START_S = 12f;
     static final float TREE_X = 0f, TREE_S = 0f;
+    static final float GROOMER_S = 57f, LIGHTHOUSE_S = 64f;
     static final float STAR_Y = 13.7f;
 
     private static final float SIDE_WIDTH = 30f;
@@ -306,6 +307,7 @@ final class WorldBuilder {
                     outcrop(b,rnd,side*(23+cliff),s+7,cliff*.9f);
                     outcrop(b,rnd,side*22,s-4,4);
                 }
+                if (clearing(section, side, s)) continue;
                 float r = 1.15f+rnd.nextFloat()*1.5f;
                 float x = side*(18.1f+r+rnd.nextFloat()*2);
                 outcrop(b,rnd,x,s,r);
@@ -315,6 +317,7 @@ final class WorldBuilder {
             for (int i=0;i<18;i++) {
                 float s = 4+i*8.7f+rnd.nextFloat()*3;
                 if (section==1 && s>24 && s<136) continue;
+                if (clearing(section, side, s)) continue;
                 float x = side*(17.35f+rnd.nextFloat()*1.4f);
                 b.gloss(.19f);
                 b.sphere(x,terrainH(x,s)-.36f,-s,1.3f+rnd.nextFloat(),.91f+rnd.nextFloat()*.62f,
@@ -323,6 +326,7 @@ final class WorldBuilder {
             for (int i=0;i<8;i++) {
                 if (section==1 && i>0 && i<7) continue;
                 float x = side*15.85f, s = 8+i*20;
+                if (clearing(section, side, s)) continue;
                 float y = terrainH(x,s);
                 b.gloss(.26f);
                 b.cylinder(x,y-.35f,-s,.083f,.067f,1.95f,8,.032f,.13f,.24f);
@@ -398,6 +402,11 @@ final class WorldBuilder {
         b.quad(first,first+1,first+2,first+3);
     }
 
+    private static boolean clearing(int scene, int side, float s) {
+        return (scene == Course.FOREST && side > 0 && Math.abs(s - GROOMER_S) < 8)
+                || (scene == Course.LAKE && side < 0 && Math.abs(s - LIGHTHOUSE_S) < 9);
+    }
+
     static float chaletS(int side) { return side < 0 ? 61f : 115f; }
 
     private static void fence(MeshBuilder b, int side, float start) {
@@ -466,6 +475,8 @@ final class WorldBuilder {
             if(section==Course.CAVE || section==Course.TUNNEL)
                 t.s = i<6 ? 5+i*2 : 144+(i-6)*2;
             if(section==Course.VILLAGE) t.x+=Math.signum(t.x)*16;
+            if (clearing(section, left ? -1 : 1, t.s) && Math.abs(t.x) < 29)
+                t.x = left ? -32 : 32;
             t.baseY = terrainH(t.x, t.s) - .25f - (section==1 ? ravine(t.x,t.s) : 0);
             trees[i] = t;
         }

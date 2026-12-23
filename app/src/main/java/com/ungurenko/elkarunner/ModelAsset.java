@@ -6,7 +6,7 @@ import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 
-/** ELK1 Blender export. Each part uses local positions, normals, RGB and gloss. */
+/** ELK1 stores RGB and gloss. ELK2 uses those four bytes for two normalized UV coordinates. */
 final class ModelAsset {
     private ModelAsset() {}
 
@@ -18,7 +18,9 @@ final class ModelAsset {
 
     static void loadParts(AssetManager assets, String name, Mesh[] meshes, float[][] pivots) {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(assets.open("models/" + name + ".bin")))) {
-            if (in.readInt() != 0x454c4b31) throw new IOException("Unknown model format");
+            int format = in.readInt();
+            boolean textured = format == 0x454c4b32;
+            if (!textured && format != 0x454c4b31) throw new IOException("Unknown model format");
             for (int i = 0; i < meshes.length; i++) {
                 for (int j = 0; j < 3; j++) pivots[i][j] = in.readFloat();
                 int vertices = in.readUnsignedShort();
@@ -28,6 +30,11 @@ final class ModelAsset {
                 for (int j = 0; j < vertices; j++) {
                     float x = in.readFloat(), y = in.readFloat(), z = in.readFloat();
                     float nx = in.readFloat(), ny = in.readFloat(), nz = in.readFloat();
+                    if (textured) {
+                        float u = in.readUnsignedShort()/65535f, v = in.readUnsignedShort()/65535f;
+                        b.vertex(x, y, z, nx, ny, nz, u, v, 0, 1);
+                        continue;
+                    }
                     float r = in.readUnsignedByte()/255f, g = in.readUnsignedByte()/255f, blue = in.readUnsignedByte()/255f;
                     b.gloss(in.readUnsignedByte()/255f);
                     b.vertex(x, y, z, nx, ny, nz, r, g, blue, 1f);

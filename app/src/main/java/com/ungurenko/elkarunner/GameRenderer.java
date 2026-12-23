@@ -74,12 +74,14 @@ final class GameRenderer {
     private final Mesh[] slopes = new Mesh[Course.COUNT];
     private final PointCloud[] garlands = new PointCloud[Course.COUNT];
     private Mesh cable, cabin;
+    private Mesh groomer, lighthouse, penguin, balloon, present;
     private Mesh treeMesh, rampMesh, boardMesh, snowmanMesh, giftRedMesh, giftTealMesh, iceMesh, starMesh;
     private TexMesh spriteMesh, shadowMesh;
     private PointCloud snowCloud, lightsCloud;
     private ShadowBatch shadowLong, shadowContact, shadowRunner;
     private SnowTrail snowTrail;
     private SnowDust snowDust;
+    private int texFacade, uFacade, uTextured;
     private int texPoint, texGlow, texSnow, texPiste, texShadow, texContact;
     private Backdrop backdrop;
 
@@ -131,6 +133,11 @@ final class GameRenderer {
         spruce = ModelAsset.load(ctx.getAssets(), "spruce");
         farFir = ModelAsset.load(ctx.getAssets(), "fir_far");
         farSpruce = ModelAsset.load(ctx.getAssets(), "spruce_far");
+        penguin = ModelAsset.load(ctx.getAssets(), "penguin");
+        present = ModelAsset.load(ctx.getAssets(), "present");
+        groomer = ModelAsset.load(ctx.getAssets(), "groomer");
+        lighthouse = ModelAsset.load(ctx.getAssets(), "lighthouse");
+        balloon = ModelAsset.load(ctx.getAssets(), "balloon");
         lodge = ModelAsset.load(ctx.getAssets(), "lodge");
         chalet = ModelAsset.load(ctx.getAssets(), "chalet");
         rampMesh = new Mesh(CharacterBuilder.buildRamp());
@@ -154,6 +161,7 @@ final class GameRenderer {
         lightsCloud = new PointCloud(lights[0], lights[1], lights[0].length / 3);
         snowCloud = new PointCloud(makeSnowSeeds(560), null, 560);
 
+        texFacade = Texture.load(ctx, "textures/lighthouse.jpg", false);
         texPoint = Texture.makePointTexture();
         texGlow = Texture.makeRadialTexture(false);
         texContact = Texture.makeRadialTexture(true);
@@ -287,6 +295,8 @@ final class GameRenderer {
         uWorldTint = u(progWorld, "uTint");
         uWorldSnowTex = u(progWorld, "uSnowTex");
         uPiste = u(progWorld, "uPiste");
+        uFacade = u(progWorld, "uFacade");
+        uTextured = u(progWorld, "uTextured");
         uWorldTime = u(progWorld, "uTime");
 
         progTex = link(Shaders.TEX_VS, Shaders.TEX_FS);
@@ -424,6 +434,9 @@ final class GameRenderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texPiste);
         GLES20.glUniform1i(uPiste, 1);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texFacade);
+        GLES20.glUniform1i(uFacade, 2);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glUniform3f(uWorldCam, camX, camY, camZ);
         GLES20.glUniform3f(uWorldLight, LIGHT_DIR[0], LIGHT_DIR[1], LIGHT_DIR[2]);
@@ -484,7 +497,7 @@ final class GameRenderer {
                 Matrix.rotateM(model, 0, -TILT_DEG, 1, 0, 0);
                 Matrix.rotateM(model, 0, g[3], 0, 1, 0);
                 Matrix.scaleM(model, 0, gs, gs, gs);
-                drawLit((gi & 1) == 0 ? giftRedMesh : giftTealMesh, model, 1, 1, 1, 1);
+                drawLit(gi % 3 == 2 ? present : (gi & 1) == 0 ? giftRedMesh : giftTealMesh, model, 1, 1, 1, 1);
                 shadowContact.addContact(gx2, gz, 1.22f * gs, 1.22f * gs);
                 shadowLong.addLong(gx2, gz, SHADOW_DX, SHADOW_DZ,
                         1.25f * gs * SHADOW_K, 0.58f * gs, 0.32f * gs, 3);
@@ -528,9 +541,11 @@ final class GameRenderer {
             Matrix.scaleM(model, 0, ob.scale, ob.scale, ob.scale);
             Mesh mesh;
             switch (ob.type) {
-                case GameState.OB_SNOWMAN: mesh = ob.yaw < 180f ? snowmanMesh : woolly; break;
-                case GameState.OB_GIFT_RED: mesh = giftRedMesh; break;
-                case GameState.OB_GIFT_TEAL: mesh = giftTealMesh; break;
+                case GameState.OB_SNOWMAN:
+                    mesh = ob.yaw < 120f ? snowmanMesh : ob.yaw < 240f ? woolly : penguin;
+                    break;
+                case GameState.OB_GIFT_RED: mesh = ob.yaw >= 240f ? present : giftRedMesh; break;
+                case GameState.OB_GIFT_TEAL: mesh = ob.yaw >= 240f ? present : giftTealMesh; break;
                 default: mesh = iceMesh; break;
             }
             drawLit(mesh, model, 1f, 1f, 1f, 1f);
@@ -670,6 +685,14 @@ final class GameRenderer {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texGlow);
         spriteMesh.bind(aTexPos, aTexUV);
         for (int k = kFirst; k <= kLast; k++) {
+            if (course.scene(k) == Course.LAKE && mode != MODE_MENU) {
+                float s = k * Course.LENGTH + WorldBuilder.LIGHTHOUSE_S;
+                if (s > camS && s < camS + 110) {
+                    float glow = clamp((camS + 110 - s) / 50, 0, 1);
+                    GLES20.glUniform4f(uTexTint, 1, .58f, .13f, .52f * glow);
+                    windowGlow(course.x(s) - 19f, course.floor(-20, s) + 10.1f, -s + 2.2f, 5);
+                }
+            }
             if(course.scene(k)==Course.VILLAGE) {
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
                 for(int i=0;i<10;i++) {
@@ -815,7 +838,34 @@ final class GameRenderer {
         }
     }
 
+    private void drawLandmarks(int scene, float shift, float camS) {
+        if (scene == Course.FOREST || scene == Course.RIDGE) {
+            float s = shift + 106;
+            if (s > camS && s < camS + FOG_END) {
+                float drift = sinf(state.runTime * .45f);
+                Matrix.setIdentityM(model, 0);
+                Matrix.translateM(model, 0, course.x(s) - 13 + 2 * drift,
+                        course.floor(0, s) + 10 + drift, -s);
+                drawLit(balloon, model, 1, 1, 1, 1);
+            }
+        }
+        if (scene != Course.FOREST && scene != Course.LAKE) return;
+        boolean lake = scene == Course.LAKE;
+        float s = shift + (lake ? WorldBuilder.LIGHTHOUSE_S : WorldBuilder.GROOMER_S);
+        if (s < camS - 6 || s > camS + FOG_END) return;
+        float x = lake ? -20 : 20;
+        Matrix.setIdentityM(model, 0);
+        Matrix.translateM(model, 0, course.x(s) + x, course.floor(x, s) + (lake ? 0 : .42f), -s);
+        if (!lake) Matrix.rotateM(model, 0, (float)Math.toDegrees(Math.atan(course.grade(x, s))), 1, 0, 0);
+        Matrix.rotateM(model, 0, lake ? 24 : -49, 0, 1, 0);
+        if (lake) GLES20.glUniform1i(uTextured, 1);
+        drawLit(lake ? lighthouse : groomer, model, 1, 1, 1, 1);
+        if (lake) GLES20.glUniform1i(uTextured, 0);
+        shadowContact.addContact(x, -s, 4, 4);
+    }
+
     private void drawVillage(int k, float shift, float camS, boolean menu) {
+        if (!menu) drawLandmarks(course.scene(k), shift, camS);
         if(course.scene(k)==Course.VILLAGE) {
             for(int i=0;i<10;i++) {
                 int side=(i%2==0)?1:-1;
