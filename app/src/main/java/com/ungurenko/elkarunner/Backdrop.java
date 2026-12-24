@@ -213,7 +213,9 @@ final class Backdrop {
         float sunY = (float) Math.sin(SUN_EL);
         float sunZ = (float) (Math.cos(SUN_AZ) * Math.cos(SUN_EL));
 
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        // Opaque geometry has already written depth. Only uncovered pixels
+        // still equal the clear value at the far plane (GL_LEQUAL).
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthMask(false);
         GLES20.glDisable(GLES20.GL_BLEND);
 

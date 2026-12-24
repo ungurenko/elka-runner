@@ -138,6 +138,8 @@ public final class CourseCheck {
     }
 
     public static void main(String[] args) {
+        RideCheck.run();
+        RenderCheck.run();
         geometry();
         GameState passive=new GameState(null,null);
         passive.reset(62);

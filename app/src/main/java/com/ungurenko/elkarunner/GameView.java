@@ -12,12 +12,13 @@ import javax.microedition.khronos.opengles.GL10;
 public class GameView extends GLSurfaceView {
     static final int MODE_MENU = 0, MODE_PLAYING = 1, MODE_PAUSED = 2, MODE_GAMEOVER = 3;
 
+    final RideStats stats = new RideStats();
+    private boolean previousPlaying;
     private final GameState state;
     private final GameRenderer renderer;
     private volatile int mode = MODE_MENU;
-    private volatile float steering;
-    private volatile boolean leftHeld, rightHeld;
-    private volatile int tapLeft, tapRight, pendingJump;
+    final RideInput input = new RideInput();
+    private final RideInput.Frame frame = new RideInput.Frame();
     private float timeSec = 0f;
     private long lastNs = 0L;
     private long perfStartNs = 0L;
@@ -63,7 +64,8 @@ public class GameView extends GLSurfaceView {
     private void samplePerformance(float fps, long now) {
         // Simulation time is clamped on slow devices. Warm up in real seconds.
         if (now - startedNs < 5_000_000_000L || now - scaleChangedNs < 2_500_000_000L) return;
-        if (fps < 44f && requestedScale > 0.71f) {
+        if (mode != MODE_PLAYING) return;
+        if (fps < 29.9f && requestedScale > 0.71f) {
             if (requestedScale > 1f) {
                 requestedScale = fps < 25f ? 1f : Math.max(1f, requestedScale - 0.25f);
             } else {
@@ -74,7 +76,6 @@ public class GameView extends GLSurfaceView {
             return;
         }
         // Only learn from sustained gameplay. Probe a higher quality on the next launch.
-        if (mode != MODE_PLAYING) return;
         fastWindows = fps >= 57f ? fastWindows + 1 : 0;
         if (++stableWindows == 3) saveScale(requestedScale);
         if (fastWindows == 10 && requestedScale < maxScale) {
@@ -86,59 +87,49 @@ public class GameView extends GLSurfaceView {
     void resetTo(int newMode) {
         // Publish the fresh state and the mode together, between two rendered frames.
         queueEvent(() -> {
+            stats.reset();
+            previousPlaying = false;
             state.reset();
-            setMode(newMode);
+            renderer.resetRide();
+            mode = newMode;
         });
     }
 
-    void setMode(int m) { if (m != MODE_PLAYING) releaseAll(); mode = m; }
-    int getMode() { return mode; }
-
-    void setSteering(float x) { steering = x; }
-    void leftDown() { leftHeld = true; tapLeft++; }
-    void leftUp() { leftHeld = false; }
-    void rightDown() { rightHeld = true; tapRight++; }
-    void rightUp() { rightHeld = false; }
-    void queueJump() { pendingJump++; }
-
-    void releaseAll() {
-        steering = 0;
-        leftHeld = false;
-        rightHeld = false;
-        tapLeft = 0;
-        tapRight = 0;
-        pendingJump = 0;
+    void setMode(int m) {
+        if (m != MODE_PLAYING) releaseAll();
+        queueEvent(() -> {
+            previousPlaying = false;
+            mode = m;
+        });
     }
+
+    void releaseAll() { input.clear(); }
 
     void onDrawFrame(GL10 unused) {
         long now = System.nanoTime();
         if (lastNs == 0L) { lastNs = now; startedNs = now; perfStartNs = now; }
         boolean resumed = now - lastNs > 1_000_000_000L;
+        if (previousPlaying && mode == MODE_PLAYING) {
+            stats.record(now - lastNs, renderer.renderWidth(), renderer.renderHeight());
+        }
+        previousPlaying = mode == MODE_PLAYING;
         float dt = (now - lastNs) / 1e9f;
         lastNs = now;
-        if (dt > 0.05f) dt = 0.05f;
+        dt = resumed ? 0f : Math.min(dt, .10f);
         if (dt < 0f) dt = 0f;
-        timeSec += dt;
+        if (mode == MODE_MENU || mode == MODE_PLAYING) timeSec += dt;
 
         int m = mode;
         if (m != lastPerfMode || resumed) {
             stableWindows = fastWindows = 0;
             lastPerfMode = m;
             perfStartNs = now;
-            perfFrames = 0;
+            perfFrames = -1; // First frame starts the interval.
         }
         if (m == MODE_PLAYING) {
-            float steer = (rightHeld ? 1f : 0f) - (leftHeld ? 1f : 0f);
-            if (!leftHeld && !rightHeld) steer = steering;
-            float impulse = 0f;
-            if (tapLeft > 0) { impulse = -1f; tapLeft = 0; }
-            else if (tapRight > 0) { impulse = 1f; tapRight = 0; }
-            boolean jump = pendingJump > 0;
-            pendingJump = 0;
-            state.update(dt, steer, impulse, jump);
-            if (state.gameOver && mode == MODE_PLAYING) mode = MODE_GAMEOVER;
-        } else {
-            releaseAll();
+            input.read(frame);
+            state.update(dt, frame.steer, frame.impulse, frame.jump);
+            if (state.gameOver) mode = MODE_GAMEOVER;
         }
 
         renderer.draw(timeSec, dt, mode, requestedScale);

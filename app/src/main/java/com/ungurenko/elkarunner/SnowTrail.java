@@ -43,6 +43,11 @@ final class SnowTrail {
         ibuf = ByteBuffer.allocateDirect(idata.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
     }
 
+    void clear() {
+        count = 0;
+        lastGrounded = false;
+    }
+
     void update(float x, float s, boolean grounded) {
         if (!grounded) {
             lastGrounded = false;

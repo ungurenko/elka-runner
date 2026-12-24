@@ -16,7 +16,7 @@ final class GameState {
 
     interface Listener {
         void onHit();
-        void onStar();
+        void onReward(boolean trick);
         void onGameOver();
     }
 
@@ -84,7 +84,32 @@ final class GameState {
     volatile int signSide, signEasy, signHard, selectedSide;
     volatile float signProgress;
     volatile boolean signLarge;
-    volatile float landing;
+    float impact, lean;
+    private float landing;
+    private float flipBuffer;
+    private static final float TURN = (float) (2 * Math.PI);
+    private static final float SPIN = 13f;
+    private boolean fullTurn;
+
+    // Check clearance once per revolution. A late press tucks without
+    // starting another upside-down pose just before contact.
+    private boolean hasRoomToSpin() {
+        float t = TURN / SPIN;
+        float futureFloor = course.floor(x + vx * t, distance + speed * t);
+        return y + course.floor(x, distance) + (vertical - 10.75f * t) * t >= futureFloor;
+    }
+
+    float visualSpin() {
+        if (!trickActive || !fullTurn) return 0;
+        float u = (trickAngle % TURN) / TURN;
+        return TURN * u * u * (3 - 2 * u);
+    }
+
+
+    float compression() {
+        float t = 1 - landing;
+        return impact * (float) Math.sin(Math.PI * t) * (1 - t);
+    }
     private float steeringIntent;
 
     private final Random rnd = new Random();
@@ -135,7 +160,7 @@ final class GameState {
         nextSection=naturalJumps=branchCount=signSide=0;
         lastJump=lastWave=lastRamp=-100;
         momentum=13;
-        vertical=freeX=steeringIntent=landing=0;
+        vertical=freeX=steeringIntent=landing=impact=lean=flipBuffer=0;
         course.reset(seed);
         rnd.setSeed(seed ^ 0x5EED1234L);
         populate(0);
@@ -197,27 +222,34 @@ final class GameState {
     private float entryX;
 
     void update(float dt, float steer, float impulse, boolean jumpInput) {
-        if (gameOver) return;
+        // Consume edges once, even when a slow TV needs several physics steps.
+        int steps = Math.max(1, (int) Math.ceil(dt * 120f - .0001f));
+        for (int i = 0; i < steps && !gameOver; i++) {
+            step(dt / steps, steer, i == 0 ? impulse : 0, i == 0 && jumpInput);
+        }
+    }
+
+    private void step(float dt, float steer, float impulse, boolean jumpInput) {
         runTime += dt;
         invuln = Math.max(0f, invuln - dt);
-
-        float previousX=x;
-        landing=Math.max(0,landing-dt*3.1f);
-        boolean ice=course.scene(Course.index(distance))==Course.LAKE;
-        float acceleration=ice ? 16f : 26f;
-        // Lateral steering: held steer plus short tap impulse.
-        if (steer != 0f && Math.abs(steer) < 1f) {
-            // A sustained partial tilt selects a speed, so small turns stay precise.
-            float delta = 9.5f * steer - vx;
-            vx += Math.max(-acceleration*dt, Math.min(acceleration*dt, delta));
-        } else if (steer != 0f) {
-            vx += steer * acceleration * dt;
-        } else {
-            vx -= vx * Math.min(1f, dt * (ice ? 2.45f : 5f));
+        landing = Math.max(0, landing - dt / .30f);
+        float previousX = x;
+        boolean ice = course.scene(Course.index(distance)) == Course.LAKE;
+        if (impulse != 0) {
+            // A tap initiates an edge change. Repeated taps cannot stack boosts.
+            float along = vx * impulse;
+            vx = impulse * (along < 0 ? along * .25f + 3.8f : Math.max(along, 3.8f));
         }
-        if (impulse != 0f) vx += impulse * 3.2f;
-        vx = Math.max(-9.5f, Math.min(9.5f, vx));
-        x += vx * dt;
+        float oldVx = vx;
+        if (steer != 0) {
+            float target = 9.5f * steer;
+            float rate = (ice ? 19f : 34f) * (vx * steer < 0 ? 2f : 1f);
+            vx += Math.max(-rate * dt, Math.min(rate * dt, target - vx));
+        } else {
+            vx *= (float) Math.exp(-dt * (ice ? 3.2f : 7f));
+            if (Math.abs(vx) < .02f) vx = 0;
+        }
+        x += (oldVx + vx) * .5f * dt;
         float maxX = course.width(distance);
         if (x > maxX) {
             x = maxX;
@@ -240,7 +272,12 @@ final class GameState {
         if(Course.index(distance)!=section) course.prepare(section+1);
         fork(steer!=0?steer:impulse);
         score=currentScore();
+        float intent = steer != 0 ? steer : impulse;
+        float edge = carve() + (intent == 0 ? 0 : (9.5f * intent - vx) * .32f);
+        lean += (edge - lean) * (1f - (float) Math.exp(-dt * 22f));
 
+        // A second press just after takeoff must survive the initial tuck.
+        if (jumpInput && !grounded && !trickActive) flipBuffer = .09f;
         // Ramp riding and launch.
         if (grounded) {
             Ramp on = null;
@@ -311,24 +348,31 @@ final class GameState {
         // Flight and landing.
         if (!grounded) {
             airTime += dt;
-            if (trickActive) trickAngle += dt * 13.0f;
+            if (trickActive && fullTurn) {
+                int previous = (int) (trickAngle / TURN);
+                trickAngle += dt * SPIN;
+                if ((int) (trickAngle / TURN) > previous) fullTurn = hasRoomToSpin();
+            }
             // Preserve vertical momentum when the terrain curves underneath the board.
             float before=y;
             y+=(vertical-10.75f*dt)*dt+course.floor(previousX,oldS)-course.floor(x,distance);
             vertical-=21.5f*dt;
             vy=dt>0 ? (y-before)/dt : vy;
             if (y <= 0f && vy <= 0f) {
-                landing=Math.min(1,-vy/12);
+                impact = Math.min(1, -vy / 12f);
+                landing = 1;
+                flipBuffer = 0;
+                if (sfx != null) sfx.land(impact);
                 y = 0f;
                 vy = 0f;
                 grounded = true;
                 if (trickActive) {
-                    int flips = (int) (trickAngle / (2f * (float) Math.PI));
+                    int flips = (int) (trickAngle / TURN);
                     if (flips > 0) {
                         tricks += flips;
                         score = currentScore();
                         if (sfx != null) sfx.star();
-                        if (listener != null) listener.onStar();
+                        if (listener != null) listener.onReward(true);
                     }
                     trickActive = false;
                     trickAngle = 0f;
@@ -337,11 +381,14 @@ final class GameState {
         }
 
         // Start a flip in the air (not on the jump frame).
-        if (jumpInput && !grounded && !trickActive && airTime > 0.05f) {
+        if (flipBuffer > 0 && !grounded && !trickActive && airTime >= .05f) {
+            flipBuffer = 0;
             trickActive = true;
+            fullTurn = hasRoomToSpin();
             trickAngle = 0f;
-            if (sfx != null) sfx.jump();
+            if (sfx != null) sfx.flip();
         }
+        flipBuffer = Math.max(0, flipBuffer - dt);
 
         // Obstacles: crossing and hit check.
         for (int i = obstacles.size() - 1; i >= 0; i--) {
@@ -365,7 +412,7 @@ final class GameState {
                 stars++;
                 score = currentScore();
                 if (sfx != null) sfx.star();
-                if (listener != null) listener.onStar();
+                if (listener != null) listener.onReward(false);
             }
             // Retire missed stars at the end of the pickup window, before they cross the camera.
             if (s.taken || s.s < distance - 1.9f) starsList.remove(i);

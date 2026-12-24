@@ -25,7 +25,6 @@ final class SnowDust {
 
     private final Random rnd = new Random(17);
     private boolean prevGrounded = true;
-    private float prevVy = 0f;
     private float turnAcc = 0f;
     private float lastS = 0f;
     private boolean hasLast = false;
@@ -41,7 +40,6 @@ final class SnowDust {
         count = 0;
         turnAcc = 0f;
         prevGrounded = true;
-        prevVy = 0f;
         hasLast = false;
     }
 
@@ -51,12 +49,9 @@ final class SnowDust {
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
-    void update(float dt, GameState st, boolean active) {
-        if (!active) { clear(); return; }
-        if (dt > 0.05f) dt = 0.05f;
+    void update(float dt, GameState st) {
         if (!hasLast || Math.abs(st.distance - lastS) > 6f) {
             prevGrounded = st.grounded;
-            prevVy = st.vy;
             lastS = st.distance;
             hasLast = true;
             turnAcc = 0f;
@@ -64,7 +59,7 @@ final class SnowDust {
         boolean onGround = st.grounded && st.y <= 0.03f;
 
         if (!prevGrounded && onGround) {
-            float impact = clamp((-prevVy - 1.5f) / 10f, 0f, 1.35f);
+            float impact = st.impact;
             if (impact > 0.04f) {
                 int n = (int) (24 + 52 * impact);
                 for (int i = 0; i < n; i++) emitLanding(st, impact);
@@ -78,7 +73,7 @@ final class SnowDust {
             if (st.speed > 0f) {
                 turnAcc += dt * (st.speed * 4f + 104f * t);
                 int guard = 0;
-                while (turnAcc >= 1f && guard++ < 8) {
+                while (turnAcc >= 1f && guard++ < 24) {
                     turnAcc -= 1f;
                     emitTurn(st, t);
                 }
@@ -87,6 +82,7 @@ final class SnowDust {
             }
         }
 
+        float drag = (float) Math.exp(-2.2f * dt);
         int i = 0;
         while (i < count) {
             age[i] += dt;
@@ -95,7 +91,6 @@ final class SnowDust {
                 continue;
             }
             vy[i] -= 2.6f * dt;
-            float drag = (float) Math.exp(-2.2f * dt);
             vx[i] *= drag;
             vz[i] *= drag;
             px[i] += vx[i] * dt;
@@ -110,7 +105,6 @@ final class SnowDust {
         }
 
         prevGrounded = onGround;
-        prevVy = st.vy;
         lastS = st.distance;
     }
 

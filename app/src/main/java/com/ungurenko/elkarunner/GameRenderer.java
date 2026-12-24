@@ -121,7 +121,7 @@ final class GameRenderer {
             for(int id=scene*3;id<Math.min(Course.COUNT,scene*3+3);id++) {
                 MeshBuilder slope=base.copy();
                 Course.bend(slope,id);
-                slopes[id]=new Mesh(slope);
+                slopes[id]=new Mesh(slope, true);
                 float[][] beads=WorldBuilder.buildSideLights(forests[scene],id);
                 if(beads[0].length>0) garlands[id]=new PointCloud(beads[0],beads[1],beads[0].length/3);
             }
@@ -185,6 +185,9 @@ final class GameRenderer {
         GLES20.glViewport(0, 0, w, h);
         Log.i(TAG, "Surface " + w + "x" + h);
     }
+
+    int renderWidth() { return width; }
+    int renderHeight() { return height; }
 
     String renderSize() {
         return width + "x" + height + " surface=" + surfaceWidth + "x" + surfaceHeight;
@@ -335,6 +338,15 @@ final class GameRenderer {
 
     // ---------------------------------------------------------------- camera
 
+    private float roll, leadX;
+
+    void resetRide() {
+        previousS = -100;
+        roll = leadX = 0;
+        if (snowTrail != null) snowTrail.clear();
+        if (snowDust != null) snowDust.clear();
+    }
+
     private void updateCamera(float dt, int mode) {
         if (mode == MODE_MENU) {
             timeInMenu += dt;
@@ -352,10 +364,14 @@ final class GameRenderer {
             fov=FOV_Y;
         } else {
             float s=state.distance;
-            boolean restart=Math.abs(previousS-s)>6;
+            boolean restart=previousS < -50 || s < previousS || s-previousS > 6;
             previousS=s;
-            float smooth=restart?1:Math.min(1,dt*6);
-            camSmoothX+=(state.x*.87f-camSmoothX)*smooth;
+            if (mode != MODE_PLAYING) dt = 0;
+            float smooth = restart ? 1 : 1 - (float) Math.exp(-6f * dt);
+            float follow = restart ? 1 : 1 - (float) Math.exp(-9f * dt);
+            leadX += (state.vx * .10f - leadX) * follow;
+            roll += (clamp(state.lean * .14f, -1.35f, 1.35f) - roll) * smooth;
+            camSmoothX+=(state.x*.87f-camSmoothX)*follow;
             float camS=s-8.6f;
             float lead=11+state.speed*.28f;
             float pitch=(course.floor(state.x,s+lead)-course.floor(state.x,s-4))/(lead+4);
@@ -365,9 +381,9 @@ final class GameRenderer {
             camX=camSmoothX+course.x(s)-cameraTurn*8.6f;
             float ground=course.floor(state.x,s);
             float eye=ground+3.45f-8.6f*cameraPitch+state.y*.36f;
-            camY=Math.max(course.floor(camSmoothX,camS)+2.7f,eye)-.13f*state.landing;
+            camY=Math.max(course.floor(camSmoothX,camS)+2.7f,eye)-.16f*state.compression();
             camZ=-camS;
-            lookX=camSmoothX*.6f+state.x*.4f+course.x(s)+cameraTurn*12;
+            lookX=camSmoothX*.6f+state.x*.4f+leadX+course.x(s)+cameraTurn*12;
             lookY=ground+.47f+cameraPitch*11+state.y*.36f;
             lookZ=-s-12;
             fov+=(FOV_Y+clamp((state.speed-15)*.29f,0,5)-fov)*smooth;
@@ -386,12 +402,12 @@ final class GameRenderer {
         updateCamera(dt, mode);
         if (mode == MODE_PLAYING) {
             snowTrail.update(state.x, state.distance, state.grounded && state.y <= 0.04f);
+            snowDust.update(dt, state);
         }
-        snowDust.update(dt, state, mode == MODE_PLAYING);
-        Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f);
-        if (mode != MODE_MENU) {
-            Matrix.rotateM(view, 0, -state.carve() * 0.20f, 0f, 0f, 1f);
-        }
+        // Tilt the camera about its own sight line, keeping the focus point fixed.
+        float bank = mode == MODE_MENU ? 0 : (float) Math.toRadians(roll);
+        Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ,
+                -sinf(bank), cosf(bank), 0);
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
 
         GLES20.glDepthMask(true);
@@ -409,25 +425,13 @@ final class GameRenderer {
         shadowContact.begin();
         shadowRunner.begin();
 
-        // ---- 1-2. Layered sunset backdrop: sky, far peaks, clouds, ridges, haze, near hills, sun bloom ----
-        float bgYaw;
-        float pLat, pVert;
-        if (mode == MODE_MENU) {
-            bgYaw = -menuAngle;
-            pLat = 5.0f * sinf(menuAngle * 2.0f);
-            pVert = 1.5f * sinf(menuAngle * 1.3f + 0.6f);
-        } else {
-            bgYaw = 0f;
-            pLat = camSmoothX + clamp(state.vx, -9.5f, 9.5f) * 0.45f;
-            pVert = state.y * 1.45f;
-        }
-        backdrop.draw(time, view, width / (float) Math.max(1, height), (float)Math.tan(Math.toRadians(fov*.5f)), bgYaw, pLat, pVert);
-
-        // ---- 3. Lit world: visible slope sections, tree, ramps, obstacles, stars, runner ----
+        // ---- 1. Lit world: visible slope sections, tree, ramps, obstacles, stars, runner ----
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDisable(GLES20.GL_BLEND);
         GLES20.glDepthMask(true);
         GLES20.glUseProgram(progWorld);
+        GLES20.glUniformMatrix4fv(uWorldMVP, 1, false, vp, 0);
+        boundMesh = null;
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texSnow);
         GLES20.glUniform1i(uWorldSnowTex, 0);
@@ -464,7 +468,8 @@ final class GameRenderer {
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f, -WorldBuilder.SLOPE * shift, -shift);
             setCurve(uWorldCurve,k);
-            drawLit(slopes[course.id(k)], model, 1f, 1f, 1f, course.scene(k)==Course.LAKE?-1f:1f);
+            drawLit(slopes[course.id(k)], model, 1f, 1f, 1f, course.scene(k)==Course.LAKE?-1f:1f,
+                    k < 0 ? 0 : course.link(k).sweep);
             GLES20.glUniform3f(uWorldCurve,0,0,0);
             drawVillage(k, shift, camS, mode == MODE_MENU);
             if(course.scene(k)==Course.FORK) {
@@ -598,12 +603,14 @@ final class GameRenderer {
             leanRad = 0f;
             pitchRad = (float) Math.atan(WorldBuilder.SLOPE);
         } else {
-            leanRad = clamp(state.carve() * 0.055f, -0.5f, 0.5f);
+            leanRad = clamp(state.lean * 0.055f, -0.5f, 0.5f);
             if (state.grounded) {
                 pitchRad = -(float) Math.atan(state.groundGrade());
             } else {
-                pitchRad = clamp(-state.vy * 0.03f, -0.4f, 0.4f);
-                if (state.trickActive) pitchRad += state.trickAngle;
+                float slope = -(float) Math.atan(state.groundGrade());
+                float flight = clamp(-state.vy * .03f, -.4f, .4f);
+                float blend = clamp(state.y / 1.05f, 0, 1);
+                pitchRad = slope + (flight - slope) * blend + state.visualSpin();
             }
         }
         Matrix.setIdentityM(model, 0);
@@ -625,6 +632,20 @@ final class GameRenderer {
         for (int i = 0; i < rider.meshes.length; i++) {
             drawLit(rider.meshes[i], rider.pose[i], 1.95f + pulse, 1.74f + 1.7f * pulse, 1.16f + 2.4f * pulse, 1f);
         }
+
+        // ---- 2. Layered sunset backdrop: sky, far peaks, clouds, ridges, haze, near hills, sun bloom ----
+        float bgYaw;
+        float pLat, pVert;
+        if (mode == MODE_MENU) {
+            bgYaw = -menuAngle;
+            pLat = 5.0f * sinf(menuAngle * 2.0f);
+            pVert = 1.5f * sinf(menuAngle * 1.3f + 0.6f);
+        } else {
+            bgYaw = 0f;
+            pLat = camSmoothX + leadX * 4.5f;
+            pVert = state.y * 1.45f;
+        }
+        backdrop.draw(time, view, width / (float) Math.max(1, height), (float)Math.tan(Math.toRadians(fov*.5f)), bgYaw, pLat, pVert);
 
         // Runner's own cast shadow and tight contact patch fade as the rider lifts off the snow.
         float airFade = state.grounded ? 1f : 1f - Math.min(1f, state.y / 3.0f);
@@ -666,7 +687,7 @@ final class GameRenderer {
         Matrix.rotateM(model, 0, -heading, 0, 1, 0);
         Matrix.rotateM(model, 0, contactPitch, 1f, 0f, 0f);
         if(state.grounded && mode!=MODE_MENU) Matrix.rotateM(model,0,-(float)Math.toDegrees(Math.atan(course.bank(ps))),0,0,1);
-        Matrix.rotateM(model, 0, -31f - clamp(state.carve() * 0.055f, -0.5f, 0.5f) * 34f, 0f, 1f, 0f);
+        Matrix.rotateM(model, 0, -31f - clamp(state.lean * 0.055f, -0.5f, 0.5f) * 34f, 0f, 1f, 0f);
         Matrix.scaleM(model, 0, 1.44f, 1f, 3.65f);
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
         GLES20.glUniformMatrix4fv(uTexMVP, 1, false, mvp, 0);
@@ -908,13 +929,23 @@ final class GameRenderer {
         }
     }
 
+    private Mesh boundMesh;
+
     /** World shader applies uModel to the vertex itself, so uMVP here is the view-projection matrix. */
     private void drawLit(Mesh mesh, float[] modelMat, float tr, float tg, float tb, float ta) {
-        GLES20.glUniformMatrix4fv(uWorldMVP, 1, false, vp, 0);
+        drawLit(mesh, modelMat, tr, tg, tb, ta, 0);
+    }
+
+    private void drawLit(Mesh mesh, float[] modelMat, float tr, float tg, float tb, float ta, float sweep) {
+        Matrix.multiplyMM(mvp, 0, vp, 0, modelMat, 0);
+        if (!mesh.bounds.visible(mvp, sweep)) return;
         GLES20.glUniformMatrix4fv(uWorldModel, 1, false, modelMat, 0);
         GLES20.glUniform4f(uWorldTint, tr, tg, tb, ta);
-        mesh.bind(aWorldPos, aWorldNorm, aWorldCol);
-        mesh.draw();
+        if (boundMesh != mesh) {
+            mesh.bind(aWorldPos, aWorldNorm, aWorldCol);
+            boundMesh = mesh;
+        }
+        mesh.draw(mvp, sweep);
     }
 
     /** Builds a camera-facing billboard matrix in {@link #model}. */

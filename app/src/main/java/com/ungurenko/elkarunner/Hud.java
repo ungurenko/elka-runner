@@ -30,6 +30,7 @@ final class Hud {
     private LinearLayout hudBar;
     private final TextView[] signs=new TextView[2];
     private LinearLayout fork;
+    private final TextView pauseStats, overStats;
     private TextView scoreValue, starsValue, hintView;
     private final View[] hearts = new View[3];
     private View flashView;
@@ -113,6 +114,8 @@ final class Hud {
         // ---------- Pause ----------
         LinearLayout pauseCard = makeCard(380);
         pauseCard.addView(makeText("Пауза", 34, GOLD, "sans-serif-black", 0.02f, Gravity.CENTER));
+        pauseStats = makeText("", 16, MUTED, "sans-serif-medium", 0, Gravity.CENTER);
+        pauseCard.addView(pauseStats, buttonLp(dp(10)));
         btnResume = makeButton("Продолжить", 23);
         pauseCard.addView(btnResume, buttonLp(dp(18)));
         btnRestart = makeButton("Заново", 20);
@@ -139,8 +142,10 @@ final class Hud {
         obl.topMargin = dp(6);
         obl.bottomMargin = dp(10);
         overCard.addView(overBest, obl);
+        overStats = makeText("", 16, MUTED, "sans-serif-medium", 0, Gravity.CENTER);
+        overCard.addView(overStats, buttonLp(0));
         btnRetry = makeButton("Ещё раз", 24);
-        overCard.addView(btnRetry, buttonLp(0));
+        overCard.addView(btnRetry, buttonLp(dp(12)));
         btnOverMenu = makeButton("В меню", 20);
         overCard.addView(btnOverMenu, buttonLp(dp(12)));
         overOverlay = wrapOverlay(overCard);
@@ -471,14 +476,16 @@ final class Hud {
 
     }
 
-    void showPause() {
+    void showPause(String stats) {
+        pauseStats.setText(stats);
         fork.setVisibility(View.GONE);
         hintView.setVisibility(View.GONE);
         pauseOverlay.setVisibility(View.VISIBLE);
         focus(btnResume);
     }
 
-    void showGameOver(int score, int best, boolean record, int stars, int tricks) {
+    void showGameOver(int score, int best, boolean record, int stars, int tricks, String stats) {
+        overStats.setText(stats);
         hideAllOverlays();
         hudBar.setVisibility(View.GONE);
         hintView.setVisibility(View.GONE);
@@ -510,6 +517,16 @@ final class Hud {
         for (int i = 0; i < 3; i++) {
             hearts[i].setAlpha(i < lives ? 1f : 0.22f);
         }
+    }
+
+    void reward(int score, int stars, int lives, boolean trick) {
+        TextView value = trick ? scoreValue : starsValue;
+        updateHud(score, stars, lives);
+        value.animate().cancel();
+        value.setPivotX(value == scoreValue ? 0f : value.getWidth());
+        value.setScaleX(1.18f);
+        value.setScaleY(1.18f);
+        value.animate().scaleX(1f).scaleY(1f).setDuration(170).start();
     }
 
     void flashHit() {

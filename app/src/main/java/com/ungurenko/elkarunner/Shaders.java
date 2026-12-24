@@ -169,7 +169,7 @@ final class Shaders {
             "  float specAmt = gloss * gloss * (1.0 + 0.8 * gloss);\n" +
             "  specAmt = mix(specAmt, 0.042, snow);\n" +
             "  col += uSunColor * spec * specAmt * (0.35 + 0.65 * ndl);\n" +
-            "  if (snow > 0.01) {\n" +
+            "  if (snow > 0.01 && vDist < 34.0) {\n" +
             "    vec3 p = vWorld * 46.0;\n" +
             "    vec3 q = floor(p);\n" +
             "    vec2 f = fract(p).xz - 0.5;\n" +
@@ -259,7 +259,7 @@ final class Shaders {
             "void main() {\n" +
             "  vNdc = aPos.xy;\n" +
             "  vUV = aUV;\n" +
-            "  gl_Position = vec4(aPos.xy, 0.0, 1.0);\n" +
+            "  gl_Position = vec4(aPos.xy, 1.0, 1.0);\n" +
             "}\n";
 
     static final String BG_SKY_FS =
@@ -362,7 +362,7 @@ final class Shaders {
             "  vec3 hz = mix(uHazeCool, uHazeWarm, sunProx * uHaze.z);\n" +
             "  rgb = mix(rgb, hz, haze);\n" +
             "  float a = tex.a * edge * bottom * uHaze.w;\n" +
-            "  if (a < 0.004) discard;\n" +
+            "  if (a < 0.004) a = 0.0;\n" +
             "  gl_FragColor = vec4(rgb, a);\n" +
             "}\n";
 
@@ -396,7 +396,7 @@ final class Shaders {
             "  float a = smoothstep(uParams.z, uParams.w, l) * uParams.y;\n" +
             "  float fade = smoothstep(0.0, 0.46, uv.y) * (1.0 - smoothstep(0.54, 1.0, uv.y));\n" +
             "  a *= fade;\n" +
-            "  if (a < 0.004) discard;\n" +
+            "  if (a < 0.004) a = 0.0;\n" +
             "  gl_FragColor = vec4(uTint, a);\n" +
             "}\n";
 
@@ -437,7 +437,7 @@ final class Shaders {
             "  dAz = atan(sin(dAz), cos(dAz));\n" +
             "  float sunProx = exp(-(dAz * dAz) / (2.0 * 0.80 * 0.80));\n" +
             "  vec3 col = mix(uMistCool, uMistWarm, sunProx * 0.40);\n" +
-            "  if (a < 0.004) discard;\n" +
+            "  if (a < 0.004) a = 0.0;\n" +
             "  gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));\n" +
             "}\n";
 

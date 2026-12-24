@@ -4,7 +4,7 @@ package com.ungurenko.elkarunner;
 final class Sfx {
     private final android.content.Context ctx;
     private android.media.SoundPool pool;
-    private int idJump, idStar, idHit, idUi, idOver, idGo, idLane;
+    private int idJump, idStar, idHit, idUi, idOver, idGo;
     private android.media.MediaPlayer music;
     private boolean musicStarted = false;
     private float musicVolume = 0.55f;
@@ -25,7 +25,6 @@ final class Sfx {
             idUi = load("ui.ogg");
             idOver = load("over.ogg");
             idGo = load("go.ogg");
-            idLane = load("lane.ogg");
         } catch (Throwable t) {
             pool = null;
         }
@@ -40,10 +39,12 @@ final class Sfx {
         }
     }
 
-    private void play(int id, float vol) {
+    private void play(int id, float vol) { play(id, vol, 1f); }
+
+    private void play(int id, float vol, float rate) {
         if (pool == null || id == 0) return;
         try {
-            pool.play(id, vol, vol, 1, 0, 1f);
+            pool.play(id, vol, vol, 1, 0, rate);
         } catch (Throwable ignored) { }
     }
 
@@ -53,12 +54,10 @@ final class Sfx {
     void ui() { play(idUi, 0.7f); }
     void go() { play(idGo, 0.85f); }
     void over() { play(idOver, 0.85f); }
-    void lane() {
-        if (pool == null) return;
-        try {
-            if (idLane != 0) pool.play(idLane, 0.45f, 0.45f, 1, 0, 1f);
-            else if (idUi != 0) pool.play(idUi, 0.35f, 0.35f, 1, 0, 1.25f);
-        } catch (Throwable ignored) { }
+    void flip() { play(idJump, .48f, 1.35f); }
+
+    void land(float force) {
+        if (force > .12f) play(idHit, .10f + .23f * force, 1.95f - .35f * force);
     }
 
     void startMusic() {

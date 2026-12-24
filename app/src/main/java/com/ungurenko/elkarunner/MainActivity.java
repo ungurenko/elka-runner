@@ -125,7 +125,7 @@ public class MainActivity extends Activity implements GameState.Listener {
         gameView.releaseAll();
         gameView.setMode(GameView.MODE_PAUSED);
         handler.removeCallbacks(ticker);
-        hud.showPause();
+        hud.showPause(gameView.stats.summary());
         sfx.setMusicVolume(0.20f);
     }
 
@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements GameState.Listener {
             best = sc;
             prefs.edit().putInt("best", best).apply();
         }
-        hud.showGameOver(sc, best, record, st, state.tricks);
+        hud.showGameOver(sc, best, record, st, state.tricks, gameView.stats.summary());
         sfx.over();
         sfx.setMusicVolume(0.25f);
     }
@@ -164,7 +164,11 @@ public class MainActivity extends Activity implements GameState.Listener {
     }
 
     @Override
-    public void onStar() { }
+    public void onReward(boolean trick) {
+        runOnUiThread(() -> {
+            if (mode == M_PLAY) hud.reward(state.score, state.stars, state.lives, trick);
+        });
+    }
 
     @Override
     public void onGameOver() {
@@ -220,13 +224,25 @@ public class MainActivity extends Activity implements GameState.Listener {
         }
         if (event.getActionMasked() != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(event);
         float x = PadInput.steering(event.getAxisValue(MotionEvent.AXIS_X),
-                event.getAxisValue(MotionEvent.AXIS_HAT_X), PadInput.deadZone(event));
+                PadInput.deadZone(event));
+        float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
         float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
         float y = Math.abs(hatY) > .5f ? hatY : event.getAxisValue(MotionEvent.AXIS_Y);
-        if (event.getDeviceId() != activePad && x == 0 && Math.abs(y) < .62f) return true;
+        if (event.getDeviceId() != activePad && x == 0 && Math.abs(hatX) <= .5f && Math.abs(y) < .62f) {
+            boolean tap = false;
+            for (int i = 0; i < event.getHistorySize(); i++) {
+                if (Math.abs(event.getHistoricalAxisValue(MotionEvent.AXIS_HAT_X, i)) > .5f) tap = true;
+            }
+            if (!tap || mode != M_PLAY) return true;
+        }
         usePad(event.getDeviceId());
         int step = pad.navigate(y);
-        if (mode == M_PLAY) gameView.setSteering(x);
+        if (mode == M_PLAY) {
+            for (int i = 0; i < event.getHistorySize(); i++) {
+                gameView.input.axes(x, event.getHistoricalAxisValue(MotionEvent.AXIS_HAT_X, i));
+            }
+            gameView.input.axes(x, hatX);
+        }
         else moveFocus(step);
         return true;
     }
@@ -245,7 +261,7 @@ public class MainActivity extends Activity implements GameState.Listener {
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             usePad(event.getDeviceId());
             if (confirm) {
-                if (mode == M_PLAY) gameView.queueJump();
+                if (mode == M_PLAY) gameView.input.jump();
                 else {
                     View target = getCurrentFocus();
                     if (target != null && target.isShown()) target.performClick();
@@ -258,11 +274,11 @@ public class MainActivity extends Activity implements GameState.Listener {
             } else if (mode != M_PLAY) {
                 if (key == KeyEvent.KEYCODE_DPAD_UP) moveFocus(-1);
                 if (key == KeyEvent.KEYCODE_DPAD_DOWN) moveFocus(1);
-            } else if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.leftDown();
-            else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.rightDown();
+            } else if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.input.key(-1, true);
+            else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.input.key(1, true);
         } else if (event.getAction() == KeyEvent.ACTION_UP && event.getDeviceId() == activePad) {
-            if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.leftUp();
-            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.rightUp();
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT) gameView.input.key(-1, false);
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) gameView.input.key(1, false);
         }
         return true;
     }
@@ -304,28 +320,28 @@ public class MainActivity extends Activity implements GameState.Listener {
                     switch (code) {
                         case KeyEvent.KEYCODE_DPAD_LEFT:
                         case KeyEvent.KEYCODE_DPAD_UP:
-                            if (!repeat) gameView.leftDown();
+                            if (!repeat) gameView.input.key(-1, true);
                             break;
                         case KeyEvent.KEYCODE_DPAD_RIGHT:
                         case KeyEvent.KEYCODE_DPAD_DOWN:
-                            if (!repeat) gameView.rightDown();
+                            if (!repeat) gameView.input.key(1, true);
                             break;
                         case KeyEvent.KEYCODE_DPAD_CENTER:
                         case KeyEvent.KEYCODE_ENTER:
                         case KeyEvent.KEYCODE_NUMPAD_ENTER:
                         case KeyEvent.KEYCODE_SPACE:
-                            if (!repeat) gameView.queueJump();
+                            if (!repeat) gameView.input.jump();
                             break;
                     }
                 } else if (action == KeyEvent.ACTION_UP) {
                     switch (code) {
                         case KeyEvent.KEYCODE_DPAD_LEFT:
                         case KeyEvent.KEYCODE_DPAD_UP:
-                            gameView.leftUp();
+                            gameView.input.key(-1, false);
                             break;
                         case KeyEvent.KEYCODE_DPAD_RIGHT:
                         case KeyEvent.KEYCODE_DPAD_DOWN:
-                            gameView.rightUp();
+                            gameView.input.key(1, false);
                             break;
                         case KeyEvent.KEYCODE_BACK:
                         case KeyEvent.KEYCODE_ESCAPE:

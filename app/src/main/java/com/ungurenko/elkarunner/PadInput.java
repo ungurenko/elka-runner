@@ -19,8 +19,7 @@ final class PadInput {
         return range == null ? .16f : Math.min(.45f, Math.max(.16f, range.getFlat()));
     }
 
-    static float steering(float x, float hat, float flat) {
-        if (Math.abs(hat) > .5f) return Math.signum(hat);
+    static float steering(float x, float flat) {
         float amount = Math.abs(x) - flat;
         if (amount <= 0) return 0;
         return Math.copySign(Math.min(1, amount / (1 - flat)), x);

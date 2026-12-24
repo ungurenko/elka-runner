@@ -11,9 +11,6 @@ final class Rider {
     final float[][] pose = new float[meshes.length][16];
     private final float[][] pivots = new float[meshes.length][3];
 
-    private boolean airborne;
-    private float lastTime, landingTime = -1f, impact;
-
     Rider(AssetManager assets) {
         ModelAsset.loadParts(assets, "rider", meshes, pivots);
     }
@@ -30,23 +27,10 @@ final class Rider {
 
     void update(float[] board, GameState state, float time, boolean menu) {
         System.arraycopy(board, 0, pose[BOOTS], 0, 16);
-        float turn = menu ? 0f : Math.max(-1f, Math.min(1f, state.carve() * 0.11f));
+        float turn = menu ? 0f : Math.max(-1f, Math.min(1f, state.lean * 0.11f));
         float air = state.grounded ? 0f : Math.min(1f, state.y * 1.4f);
         float tuck = state.trickActive ? air : 0f;
-        if (menu || time < lastTime) {
-            airborne = false;
-            landingTime = -1f;
-        }
-        if (!menu && !state.grounded) {
-            airborne = true;
-            impact = Math.min(1f, Math.max(0f, -state.vy / 11f));
-        } else if (airborne) {
-            airborne = false;
-            landingTime = time;
-        }
-        lastTime = time;
-        float phase = Math.min(1f, (time - landingTime) / 0.32f);
-        float compression = impact * (float) Math.sin(Math.PI * phase) * (1f - phase);
+        float compression = menu ? 0 : state.compression();
         float sway = (float) Math.sin(time * (menu ? 2f : 4.4f));
         // The knees share a lateral axis. Rotate the shins about the ankles, then
         // counter-rotate the thighs about the knees, carrying the hips with them.
@@ -55,7 +39,7 @@ final class Rider {
             float s=state.distance;
             flex=Math.min(7,22*Math.max(0,state.course.rise(s+4)-state.course.rise(s-4)));
         }
-        float bend = flex + 1.6f + 1.5f*sway + 9f*Math.abs(turn) + 10f*tuck + 4f*air + 18f*compression;
+        float bend = flex + 1.6f + 1.5f*sway + 9f*Math.abs(turn) + 10f*tuck + 4f*air + 24f*compression;
         rotate(SHINS, BOOTS, 0, 0, -bend);
         rotate(THIGHS, SHINS, 0, 0, 2f*bend);
         rotate(BODY, THIGHS, 2f*sway + 12f*tuck, 13f*turn, 10f*turn - 1.28f*bend - 10f*tuck);

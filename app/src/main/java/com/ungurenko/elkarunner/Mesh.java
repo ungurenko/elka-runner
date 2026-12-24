@@ -12,8 +12,21 @@ final class Mesh {
     final int vboPos, vboNorm, vboCol, ibo;
     final int indexCount;
 
-    Mesh(MeshBuilder b) {
+    private static final int BLOCK = 5760; // eight rows of the piste, triangle aligned
+    final MeshBounds bounds;
+    private final MeshBounds[] blocks;
+
+    Mesh(MeshBuilder b) { this(b, false); }
+
+    Mesh(MeshBuilder b, boolean terrain) {
         indexCount = b.indexCount();
+        bounds = new MeshBounds(b, 0, indexCount);
+        blocks = terrain ? new MeshBounds[(indexCount + BLOCK - 1) / BLOCK] : null;
+        if (terrain) {
+            for (int i = 0; i < blocks.length; i++) {
+                blocks[i] = new MeshBounds(b, i * BLOCK, Math.min(indexCount, (i+1) * BLOCK));
+            }
+        }
         int[] ids = new int[4];
         GLES20.glGenBuffers(4, ids, 0);
         vboPos = ids[0];
@@ -72,7 +85,21 @@ final class Mesh {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo);
     }
 
-    void draw() {
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, 0);
+    void draw(float[] clip, float sweep) {
+        if (blocks == null) {
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, 0);
+            return;
+        }
+        // Merge adjacent visible blocks, preserving the original triangle order.
+        int first = -1;
+        for (int i = 0; i <= blocks.length; i++) {
+            if (i < blocks.length && blocks[i].visible(clip, sweep)) {
+                if (first < 0) first = i * BLOCK;
+            } else if (first >= 0) {
+                int count = Math.min(indexCount, i * BLOCK) - first;
+                GLES20.glDrawElements(GLES20.GL_TRIANGLES, count, GLES20.GL_UNSIGNED_SHORT, first * 2);
+                first = -1;
+            }
+        }
     }
 }
